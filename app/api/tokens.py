@@ -194,22 +194,35 @@ async def revoke_all_tokens(
     request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    include_applications: bool = False,
 ) -> dict:
+    """Revoke the user's personal tokens and sessions. Application tokens are
+    shared with other members, so they are revoked only on request; the
+    response counts those left active."""
     user = await lock_token_owner(request, user, db)
     user_id = user.id
+    scope = manageable_by(user) if include_applications else Token.user_id == user_id
+    active_applications = (
+        select(func.count()).select_from(Token)
+        .where(manageable_by(user), Token.application_id.is_not(None), Token.revoked_at.is_(None))
+    )
     try:
         result = await db.execute(
             update(Token)
-            .where(Token.user_id == user_id, Token.revoked_at.is_(None))
+            .where(scope, Token.revoked_at.is_(None))
             .values(revoked_at=utcnow())
+            .execution_options(synchronize_session=False)
         )
+        remaining = (await db.execute(active_applications)).scalar_one()
         await invalidate_sessions(user, db)
         await db.commit()
     except Exception:
         await db.rollback()
         raise HTTPException(status_code=500, detail="Failed to revoke credentials")
-    logger.info("user=%s action=revoke_all_credentials count=%d", user_id, result.rowcount)
-    return {"message": "All API tokens and sessions revoked", "tokens_revoked": result.rowcount}
+    logger.info("user=%s action=revoke_all_credentials count=%d include_applications=%s",
+                user_id, result.rowcount, include_applications)
+    return {"message": "All API tokens and sessions revoked", "tokens_revoked": result.rowcount,
+            "application_tokens_active": remaining}
 
 
 @router.get("", response_model=list[TokenResponse])
@@ -365,6 +378,10 @@ async def rotate_token(
         token.expiry_notified_at = None
     token.expires_at = expires_at
     token.last_used_at = None
+    if token.application_id is not None:
+        # Whoever holds the current value; removing them from the
+        # application can then revoke it.
+        token.created_by_id = user.id
     try:
         await db.commit()
         await db.refresh(token)

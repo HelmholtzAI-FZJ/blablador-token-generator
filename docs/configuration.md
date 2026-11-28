@@ -156,6 +156,7 @@ Limits use the [limits](https://limits.readthedocs.io/) syntax, such as
 | `oauth_callback` | `60/minute` | OAuth callback, per address. |
 | `local_login` | `10/minute` | Password sign-in attempts per address. |
 | `local_login_account` | `5/minute` | Password sign-in attempts per account. Fails closed when Redis is unavailable. |
+| `local_login_account_sustained` | `30/hour` | A second, longer per-account window, so slow guessing spread over many addresses is also bounded. Fails closed like the above. |
 | `tokens_read` | `60/minute` | Token listing, per user. |
 | `tokens_write` | `30/minute` | Token changes, per user. |
 | `session` | `30/minute` | Logout, per user. |

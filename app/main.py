@@ -38,7 +38,7 @@ from app.memberships import (
     application_query_for, claim_invitations, notify_orphaned, orphan_applications_left_by, orphaned_query,
 )
 from app.auth import (
-    get_current_user, get_current_admin,
+    AccountDisabled, get_current_user, get_current_admin, session_lifetime_seconds,
     get_or_create_user, get_unity_userinfo, create_session_token,
     hash_token, authenticate_local_user, new_pkce_verifier, pkce_challenge,
     decode_access_token, revoke_jwt,
@@ -127,12 +127,16 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
             return JSONResponse(status_code=401, content={"detail": "Authentication required"}, headers=exc.headers)
         return RedirectResponse(url="/", status_code=303)
     if wants_html(request) and isinstance(exc.detail, str):
-        return error_page(request, exc.status_code, exc.detail, exc.headers)
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"detail": exc.detail},
-        headers=exc.headers,
-    )
+        response = error_page(request, exc.status_code, exc.detail, exc.headers)
+    else:
+        response = JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+            headers=exc.headers,
+        )
+    if isinstance(exc, AccountDisabled):
+        delete_cookie(response, SESSION_COOKIE)
+    return response
 
 
 # CSRF protection: double-submit cookie pattern.
@@ -353,7 +357,7 @@ async def openid_callback(request: Request, code: str | None = None, state: str 
     response = RedirectResponse(url=after_sign_in(request), status_code=303)
     delete_cookie(response, COURSE_JOIN_COOKIE)
     set_cookie(response, SESSION_COOKIE, create_session_token(user),
-               max_age=config.app.jwt_expiration_hours * 3600)
+               max_age=session_lifetime_seconds(user))
     delete_cookie(response, OAUTH_STATE_COOKIE)
     delete_cookie(response, OAUTH_VERIFIER_COOKIE)
     return response
@@ -604,7 +608,7 @@ async def login_local(
     response = RedirectResponse(url=after_sign_in(request), status_code=303)
     delete_cookie(response, COURSE_JOIN_COOKIE)
     set_cookie(response, SESSION_COOKIE, create_session_token(user),
-               max_age=config.app.jwt_expiration_hours * 3600)
+               max_age=session_lifetime_seconds(user))
     return response
 
 

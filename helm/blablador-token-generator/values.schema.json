@@ -306,6 +306,9 @@
             "local_login_account": {
               "type": "string"
             },
+            "local_login_account_sustained": {
+              "type": "string"
+            },
             "preauth": {
               "type": "string"
             },

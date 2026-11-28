@@ -477,9 +477,68 @@ document.addEventListener('change', async (event) => {
     renderMembers(applicationId, true);
 });
 
+// A confirmation with one optional extra action, off by default. Resolves to
+// {option: boolean} when confirmed and to null when cancelled.
+function confirmWithOption({title, message, option, confirmLabel}) {
+    return new Promise((resolve) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'card';
+        Object.assign(dialog.style, {
+            maxWidth: '28rem', width: 'calc(100% - 2rem)', padding: '1.25rem', margin: 'auto',
+            border: 'none', borderRadius: '8px', boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+        });
+        const heading = document.createElement('h3');
+        heading.textContent = title;
+        heading.style.marginBottom = '0.5rem';
+        const text = document.createElement('p');
+        text.textContent = message;
+        const label = document.createElement('label');
+        Object.assign(label.style, {display: 'flex', gap: '0.5rem', alignItems: 'flex-start', margin: '1rem 0'});
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        const optionText = document.createElement('span');
+        optionText.textContent = option;
+        label.append(checkbox, optionText);
+        const buttons = document.createElement('div');
+        Object.assign(buttons.style, {display: 'flex', justifyContent: 'flex-end', gap: '0.5rem'});
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'btn';
+        cancel.textContent = 'Cancel';
+        const confirmButton = document.createElement('button');
+        confirmButton.type = 'button';
+        confirmButton.className = 'btn btn-danger';
+        confirmButton.textContent = confirmLabel;
+        buttons.append(cancel, confirmButton);
+        dialog.append(heading, text, label, buttons);
+        document.body.appendChild(dialog);
+
+        let result = null;
+        cancel.addEventListener('click', () => dialog.close());
+        confirmButton.addEventListener('click', () => {
+            result = {option: checkbox.checked};
+            dialog.close();
+        });
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            resolve(result);
+        });
+        dialog.showModal();
+        cancel.focus();
+    });
+}
+
 async function removeMember(applicationId, memberId, email) {
-    if (!confirm(`Remove ${email} from this application?`)) return;
-    const response = await fetch(membersUrl(applicationId, memberId), {method: 'DELETE', headers: csrfHeaders()});
+    const choice = await confirmWithOption({
+        title: 'Remove person',
+        message: `Remove ${email} from this application?`,
+        option: `Also revoke the tokens ${email} created or last rotated. They may still hold those values; `
+            + 'anything using them stops working.',
+        confirmLabel: 'Remove',
+    });
+    if (!choice) return;
+    const url = membersUrl(applicationId, memberId) + (choice.option ? '?revoke_tokens=true' : '');
+    const response = await fetch(url, {method: 'DELETE', headers: csrfHeaders()});
     if (!response.ok) {
         alert(`Failed to remove person: ${await errorMessage(response)}`);
         return;
@@ -750,9 +809,17 @@ async function rotateToken(tokenId) {
 }
 
 async function revokeAllCredentials() {
-    if (!confirm('Revoke every API token and sign out all of your browser sessions?')) return;
+    const choice = await confirmWithOption({
+        title: 'Revoke all',
+        message: 'Revoke every personal API token and sign out all of your browser sessions?',
+        option: 'Also revoke every token of my applications. They are shared with the applications\' other '
+            + 'members, and anything using them stops working.',
+        confirmLabel: 'Revoke',
+    });
+    if (!choice) return;
+    const url = '/tokens/revoke-all' + (choice.option ? '?include_applications=true' : '');
     try {
-        const response = await fetch('/tokens/revoke-all', {method: 'POST', headers: csrfHeaders()});
+        const response = await fetch(url, {method: 'POST', headers: csrfHeaders()});
         if (!response.ok) throw new Error('Revocation failed');
         window.location.href = '/';
     } catch {

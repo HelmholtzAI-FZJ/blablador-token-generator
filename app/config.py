@@ -124,6 +124,9 @@ class RateLimitConfig(SecurityConfigModel):
     oauth_callback: str = "60/minute"
     local_login: str = "10/minute"
     local_login_account: str = "5/minute"
+    # A longer window per account, so slow guessing spread over many
+    # addresses is also bounded.
+    local_login_account_sustained: str = "30/hour"
     preauth: str = "240/minute"
     storage_timeout_seconds: float = Field(0.5, gt=0, le=5)
     # Authenticated endpoints, per signed-in user.
@@ -142,6 +145,7 @@ class RateLimitConfig(SecurityConfigModel):
     token_validation_exempt: List[str] = []
 
     @field_validator("pages", "oauth_callback", "local_login", "local_login_account",
+                     "local_login_account_sustained",
                      "preauth", "tokens_read", "tokens_write", "session", "account_delete",
                      "admin", "course_join", "course_invite", "token_validation")
     @classmethod

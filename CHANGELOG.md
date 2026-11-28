@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Removing someone from an application can now also revoke the application
+  tokens they created or last rotated (`?revoke_tokens=true`; the dashboard
+  asks). Rotating an application token now records who holds its value.
+- "Revoke all" reports how many application tokens still work and can revoke
+  them too (`?include_applications=true`; the dashboard asks).
+- The session cookie now expires with the session: one hour for admins
+  instead of 24.
+- Local sign-in has a second per-account window,
+  `rate_limits.local_login_account_sustained` (default `30/hour`).
+- A deleted account's response clears its session cookie.
+
+### Fixed
+
+- The documentation said the container risk assessments expire on
+  2026-11-10, but the renewed assessments in
+  `security_audit/container-risk-exceptions.json` expire on 2026-12-11. The
+  deployment checklist, the monitoring guide and the security records now
+  agree with the file that CI actually reads.
+
 ## [1.4.0] - 2026-11-26
 
 ### Added
