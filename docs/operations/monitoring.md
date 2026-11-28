@@ -85,7 +85,7 @@ A good starting set:
 | `schema_migrated from=none` other than at the first installation | An empty database was initialised: a failed restore or a wrong `DATABASE_URL`. Deleted accounts could sign in again. |
 | A failed backup Job, or no new dump in the backup volume for more than a day | Backups are not being taken. |
 | `oauth_disabled_account_observed` | Needs manual cleanup. |
-| The container risk assessments expiring (CI fails on 2026-11-10) | Images need a fresh review. |
+| The container risk assessments expiring (CI fails on 2026-12-11) | Images need a fresh review. |
 
 There are no built-in metrics; request rates, error rates and latencies come
 from the access log (`status`, `duration_ms`, `route`).

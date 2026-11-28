@@ -94,4 +94,4 @@ uv run --no-sync python helm/blablador-token-generator/tests/security_render.py
 uv run --no-sync python helm/blablador-token-generator/tests/container_risk_gate.py --self-test
 ```
 
-Only point `TEST_DATABASE_URL` at an explicitly disposable PostgreSQL database: tests create/drop tables. Audit the frozen production export. Build/scan all selected images at every severity and preserve scans/SBOM. Risk assessments expire 2026-11-10; renew only after reviewing vendor status, exact versions, reachability and unchanged runtime protections. Do not add blanket suppression or `ignore-unfixed` to force success.
+Only point `TEST_DATABASE_URL` at an explicitly disposable PostgreSQL database: tests create/drop tables. Audit the frozen production export. Build/scan all selected images at every severity and preserve scans/SBOM. Risk assessments expire 2026-12-11; renew only after reviewing vendor status, exact versions, reachability and unchanged runtime protections. Do not add blanket suppression or `ignore-unfixed` to force success.
