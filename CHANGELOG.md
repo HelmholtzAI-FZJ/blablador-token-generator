@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-30
+
 ### Added
 
 - Course quotas. A teacher requests a token limit per student and per course
@@ -18,6 +20,7 @@ All notable changes to this project are documented here. The format follows
   settings `courses.require_quota_approval` (default `true`),
   `max_student_limit`, `max_course_limit` and `default_rate_k`. Migration
   0010; existing courses count as approved, without limits.
+
 ### Changed
 
 - The admin token search also matches the token name, application name, and
