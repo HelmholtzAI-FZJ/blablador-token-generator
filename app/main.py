@@ -406,10 +406,6 @@ def form_csrf_valid(request: Request, submitted: str) -> bool:
     return bool(cookie_token) and secure_equals(submitted, cookie_token)
 
 
-ADMIN_TOKEN_PAGE_SIZE = 100
-ADMIN_TOKEN_SEARCH_PAGE_SIZE = 50
-
-
 async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, tokens: list[Token],
                               searched: bool, page: int = 1, has_next: bool = False,
                               search_query: str = ""):
@@ -437,7 +433,7 @@ async def admin_tokens(
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    page_size = ADMIN_TOKEN_PAGE_SIZE
+    page_size = config.admin_panel.token_page_size
     result = await db.execute(
         select(Token)
         .options(joinedload(Token.user), joinedload(Token.application), joinedload(Token.created_by))
@@ -466,6 +462,7 @@ async def admin_token_search(
     if not form_csrf_valid(request, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
     query = token.strip()
+    page_size = config.admin_panel.token_search_page_size
     term = query.lower()
     owner, creator = aliased(User), aliased(User)
     result = await db.execute(
@@ -484,12 +481,12 @@ async def admin_token_search(
             func.lower(creator.email).contains(term, autoescape=True),
         ))
         .order_by(Token.created_at.desc(), Token.id)
-        .offset((page - 1) * ADMIN_TOKEN_SEARCH_PAGE_SIZE)
-        .limit(ADMIN_TOKEN_SEARCH_PAGE_SIZE + 1)
+        .offset((page - 1) * page_size)
+        .limit(page_size + 1)
     )
     found = list(result.unique().scalars().all())
-    has_next = len(found) > ADMIN_TOKEN_SEARCH_PAGE_SIZE
-    found = found[:ADMIN_TOKEN_SEARCH_PAGE_SIZE]
+    has_next = len(found) > page_size
+    found = found[:page_size]
     _audit.info("admin=%s action=search_token page=%d matches=%d", admin.id, page, len(found))
     # The query is echoed only to page through many matches, never for a
     # single exact token-value hit.

@@ -885,7 +885,7 @@ class TestAdminTokenSearch:
             assert names(client, "_") == {"crawler-key"}
             assert names(client, "nothing-like-this") == set()
 
-    def test_search_results_are_paged(self):
+    def test_search_results_are_paged(self, monkeypatch):
         from app import database
         from app.auth import create_session_token
         from app.models import User
@@ -918,6 +918,25 @@ class TestAdminTokenSearch:
             count, third = page(client, 3)
             assert count == 20 and 'name="page" value="4"' not in third
             assert page(client, 4)[0] == 0
+
+            from app import main as main_module
+            monkeypatch.setattr(main_module.config.admin_panel, "token_search_page_size", 25)
+            count, first = page(client, 1)
+            assert count == 25 and 'name="page" value="2"' in first
+            assert page(client, 5)[0] == 20
+
+    def test_admin_panel_page_sizes_are_bounded(self):
+        from pydantic import ValidationError
+
+        from app.config import AdminPanelConfig
+
+        assert AdminPanelConfig().token_page_size == 100
+        assert AdminPanelConfig().token_search_page_size == 50
+        for bad in (0, 9, 501):
+            with pytest.raises(ValidationError):
+                AdminPanelConfig(token_search_page_size=bad)
+            with pytest.raises(ValidationError):
+                AdminPanelConfig(token_page_size=bad)
 
 
 class TestAuditLogging:

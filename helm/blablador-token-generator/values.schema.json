@@ -368,6 +368,22 @@
           },
           "type": "object"
         },
+        "admin_panel": {
+          "additionalProperties": false,
+          "properties": {
+            "token_page_size": {
+              "maximum": 500,
+              "minimum": 10,
+              "type": "integer"
+            },
+            "token_search_page_size": {
+              "maximum": 500,
+              "minimum": 10,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
         "smtp": {
           "additionalProperties": false,
           "type": "object",
