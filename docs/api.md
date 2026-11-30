@@ -59,8 +59,13 @@ case-insensitive; no request body is needed and no CSRF token is involved.
     `course.student_email` give the address. Once that student signs in with
     JSC and the same verified address, the token moves to their account and
     reports them like any course token (`user_id` and `student_id` change). Gateways should key per-student limits on
-    `course.student_id` and per-course limits on `course.id`. `course` is
-    `null` for every other token.
+    `course.student_id` and per-course limits on `course.id`. A course token
+    also carries what an administrator approved for the course:
+    `policy.rateK`, a factor strictly between 0 and 1 by which to multiply
+    the gateway's rate limits for its students, and `quota.student_limit`
+    and `quota.course_limit` in tokens (`null`: no limit). For example:
+    `"policy": {"rateK": 0.9}, "quota": {"student_limit": 100000, "course_limit": 2000000}`.
+    `course`, `policy` and `quota` are `null` for every other token.
 
 === "Invalid token (401)"
 
@@ -206,8 +211,9 @@ may join one with its link.
 
 | Method and path | Body | Result |
 | --- | --- | --- |
-| `POST /courses` | `{"name", "starts_on", "ends_on", "max_seats", "accept_terms": true}` | Teachers only. Creates a course (dates are `YYYY-MM-DD`, inclusive, UTC) and returns it with its `join_url`, shown only here |
-| `GET /courses` | | Your courses: `id`, `name`, `starts_at`, `ends_at`, `max_seats`, `seats_claimed`, `active`, `suspended_at`, `suspended_reason` |
+| `POST /courses` | `{"name", "starts_on", "ends_on", "max_seats", "accept_terms": true, "student_limit", "course_limit"}` | Teachers only. Creates a course (dates are `YYYY-MM-DD`, inclusive, UTC) and returns it with its `join_url`, shown only here. The limits (tokens; optional, omitted means no limit) are the quota requested from the administrators |
+| `GET /courses` | | Your courses: `id`, `name`, `starts_at`, `ends_at`, `max_seats`, `seats_claimed`, `active`, `suspended_at`, `suspended_reason`, `quota_status` (`pending`, `approved`, `rejected`), `quota_approved`, `requested_student_limit`, `requested_course_limit`, `student_limit`, `course_limit`, `rate_k`, `quota_review_note` |
+| `PUT /courses/{id}/quota` | `{"student_limit", "course_limit"}` | Requests the quota again while it is not approved (after a rejection, say); `409` once approved. Students get tokens and invitations can be sent only once it is approved (with `courses.require_quota_approval`) |
 | `GET /courses/{id}` | | One of your courses |
 | `GET /courses/{id}/seats` | | Everyone with a seat, with `token_status` (`active`, `revoked`, `expired`, `deleted`), `last_used_at`, `use_count`, `course_user` and `joined_via` (`link` or `invitation`) |
 | `POST /courses/{id}/join-link` | | Replaces the join link; claimed seats stay claimed |
@@ -239,7 +245,9 @@ Administrator session plus `X-CSRF-Token`, as above. Lists are paged with
 | `DELETE /api/admin/tokens/{id}` | | Revokes a token |
 | `DELETE /api/admin/tokens/{id}/permanent` | | Deletes a token |
 | `DELETE /api/admin/tokens/revoked` | | Deletes all revoked tokens |
-| `GET /api/admin/courses` | | All courses with teacher, dates, seats, state and the terms version the teacher accepted |
+| `GET /api/admin/courses` | | All courses with teacher, dates, seats, state, the terms version the teacher accepted and the quota (requested and approved); `?quota_status=pending` lists the requests waiting |
+| `POST /api/admin/courses/{id}/quota/approve` | `{"student_limit", "course_limit", "rate_k"}` | Approves a course's quota; a field left out takes the teacher's request (`rate_k`: the course's or `courses.default_rate_k`), `null` means no limit. Also changes an approved quota |
+| `POST /api/admin/courses/{id}/quota/reject` | `{"note"}` | Rejects a pending request with a note the teacher sees; they may ask again |
 | `POST /api/admin/courses/{id}/suspend` | | Revokes every token of a course and disables its link |
 | `GET /api/admin/courses/{id}/seats` | | Everyone with a seat in a course, as teachers see it |
 | `GET /api/admin/courses/{id}/invitations` | | A course's invitations as teachers see them, plus `link` for unused ones when `courses.admin_can_view_invitation_links` is on (testing) |

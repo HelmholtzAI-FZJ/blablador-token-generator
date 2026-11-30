@@ -1,6 +1,6 @@
 import logging
 import unicodedata
-from typing import Annotated
+from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, delete, func, or_, select, update
@@ -19,6 +19,7 @@ from app.auth import (
 )
 from app.api.applications import delete_application_and_tokens
 from app.courses import (
+    QUOTA_PENDING, QUOTA_REJECTED, apply_quota, check_quota_limits, quota_approved,
     SUSPENDED_BY_ADMIN, TEACHER_DELETED, TEACHER_ROLE_REMOVED, close_course, close_courses_of, delete_course,
     is_active,
 )
@@ -650,6 +651,45 @@ class AdminCourseResponse(BaseModel):
     suspended_reason: str | None = None
     terms_version: str
     terms_accepted_at: str
+    quota_status: str
+    quota_approved: bool
+    requested_student_limit: int | None = None
+    requested_course_limit: int | None = None
+    quota_requested_at: str | None = None
+    student_limit: int | None = None
+    course_limit: int | None = None
+    rate_k: float | None = None
+    quota_reviewed_at: str | None = None
+    quota_review_note: str | None = None
+
+
+def admin_course_response(c: Course) -> AdminCourseResponse:
+    return AdminCourseResponse(
+        id=c.id, name=c.name, teacher_id=c.teacher_id,
+        teacher_email=c.teacher.email if c.teacher else None,
+        teacher_name=c.teacher.name if c.teacher else None,
+        starts_at=isoformat_utc(c.starts_at), ends_at=isoformat_utc(c.ends_at),
+        max_seats=c.max_seats, seats_claimed=c.seats_claimed, active=is_active(c),
+        suspended_at=isoformat_utc(c.suspended_at), suspended_reason=c.suspended_reason,
+        terms_version=c.terms_version, terms_accepted_at=isoformat_utc(c.terms_accepted_at),
+        quota_status=c.quota_status, quota_approved=quota_approved(c),
+        requested_student_limit=c.requested_student_limit, requested_course_limit=c.requested_course_limit,
+        quota_requested_at=isoformat_utc(c.quota_requested_at),
+        student_limit=c.student_limit, course_limit=c.course_limit, rate_k=c.rate_k,
+        quota_reviewed_at=isoformat_utc(c.quota_reviewed_at), quota_review_note=c.quota_review_note,
+    )
+
+
+class ApproveQuotaRequest(BaseModel):
+    """The limits to grant; a field left out takes the teacher's request
+    (limits) or courses.default_rate_k (rate_k)."""
+    student_limit: int | None = Field(None, ge=1)
+    course_limit: int | None = Field(None, ge=1)
+    rate_k: float | None = Field(None, gt=0, lt=1)
+
+
+class RejectQuotaRequest(BaseModel):
+    note: Annotated[str, Field(min_length=1, max_length=500), DisplayText]
 
 
 @router.get("/courses", response_model=list[AdminCourseResponse])
@@ -659,28 +699,89 @@ async def list_courses(
     response: Response,
     page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 20,
+    quota_status: Annotated[Literal["pending", "approved", "rejected"] | None, Query()] = None,
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    query = select(Course).options(joinedload(Course.teacher))
+    if quota_status is not None:
+        query = query.where(Course.quota_status == quota_status)
     courses = (await db.execute(
-        select(Course).options(joinedload(Course.teacher))
+        query
         .order_by(Course.ends_at.desc(), Course.id)
         .offset((page - 1) * page_size).limit(page_size + 1)
     )).scalars().all()
     response.headers["X-Has-More"] = "true" if len(courses) > page_size else "false"
     logger.info("admin=%s action=list_courses page=%d", admin.id, page)
-    return [
-        AdminCourseResponse(
-            id=c.id, name=c.name, teacher_id=c.teacher_id,
-            teacher_email=c.teacher.email if c.teacher else None,
-            teacher_name=c.teacher.name if c.teacher else None,
-            starts_at=isoformat_utc(c.starts_at), ends_at=isoformat_utc(c.ends_at),
-            max_seats=c.max_seats, seats_claimed=c.seats_claimed, active=is_active(c),
-            suspended_at=isoformat_utc(c.suspended_at), suspended_reason=c.suspended_reason,
-            terms_version=c.terms_version, terms_accepted_at=isoformat_utc(c.terms_accepted_at),
-        )
-        for c in courses[:page_size]
-    ]
+    return [admin_course_response(c) for c in courses[:page_size]]
+
+
+async def locked_course(db: AsyncSession, course_id: str) -> Course:
+    course = (await db.execute(
+        select(Course).options(joinedload(Course.teacher)).where(Course.id == course_id).with_for_update(of=Course)
+    )).scalar_one_or_none()
+    if course is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+    return course
+
+
+@router.post("/courses/{course_id}/quota/approve", response_model=AdminCourseResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def approve_course_quota(
+    request: Request,
+    course_id: ResourceId,
+    body: ApproveQuotaRequest,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> AdminCourseResponse:
+    """Approve a course's quota as requested or changed; also changes an
+    approved one. Students can get tokens from then on."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    course = await locked_course(db, course_id)
+    fields = body.model_fields_set
+    student_limit = body.student_limit if "student_limit" in fields else course.requested_student_limit
+    course_limit = body.course_limit if "course_limit" in fields else course.requested_course_limit
+    rate_k = body.rate_k if "rate_k" in fields else course.rate_k
+    problem = check_quota_limits(student_limit, course_limit)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    apply_quota(course, student_limit, course_limit, rate_k, admin.id)
+    course.quota_review_note = None
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to approve the quota")
+    logger.info("admin=%s action=approve_course_quota course_id=%s student_limit=%s course_limit=%s rate_k=%s",
+                admin.id, course.id, course.student_limit, course.course_limit, course.rate_k)
+    return admin_course_response(course)
+
+
+@router.post("/courses/{course_id}/quota/reject", response_model=AdminCourseResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def reject_course_quota(
+    request: Request,
+    course_id: ResourceId,
+    body: RejectQuotaRequest,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> AdminCourseResponse:
+    """Reject a pending request with a note for the teacher, who may ask again."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    course = await locked_course(db, course_id)
+    if course.quota_status != QUOTA_PENDING:
+        raise HTTPException(status_code=409, detail="Only a pending quota request can be rejected")
+    course.quota_status = QUOTA_REJECTED
+    course.quota_review_note = body.note
+    course.quota_reviewed_at = utcnow()
+    course.quota_reviewed_by_id = admin.id
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to reject the quota")
+    logger.info("admin=%s action=reject_course_quota course_id=%s", admin.id, course.id)
+    return admin_course_response(course)
 
 
 @router.post("/courses/{course_id}/suspend")

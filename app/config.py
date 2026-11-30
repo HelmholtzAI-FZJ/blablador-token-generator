@@ -269,6 +269,14 @@ class CourseConfig(SecurityConfigModel):
     # Sends per invitation, the first included, so resending cannot spam;
     # 0 for no limit (testing). course_invite still rate-limits sending.
     max_invitation_sends: int = Field(3, ge=0, le=100)
+    # Students get tokens only after an administrator approved the course's
+    # quota, which its teacher requests (tokens per student and per course).
+    require_quota_approval: bool = True
+    max_student_limit: int = Field(10_000_000, ge=1)
+    max_course_limit: int = Field(1_000_000_000, ge=1)
+    # Rate-limit multiplier for students, reported as policy.rateK; an
+    # administrator may set another per course. Strictly between 0 and 1.
+    default_rate_k: float = Field(0.5, gt=0, lt=1)
     terms_version: str = Field("1", min_length=1, max_length=32)
     terms_text: str = Field(DEFAULT_COURSE_TERMS, min_length=1, max_length=4000)
 

@@ -279,6 +279,15 @@ curl {{ api_url }}/api/v1/user \
                     <input type="number" id="courseSeats" min="1" max="{{ courses.max_seats }}" value="{{ courses.max_seats }}" required>
                 </div>
                 <div class="form-group">
+                    <label for="courseStudentLimit">Requested tokens per student (empty: no limit)</label>
+                    <input type="number" id="courseStudentLimit" min="1" max="{{ courses.max_student_limit }}">
+                </div>
+                <div class="form-group">
+                    <label for="courseCourseLimit">Requested tokens for the whole course (empty: no limit)</label>
+                    <input type="number" id="courseCourseLimit" min="1" max="{{ courses.max_course_limit }}">
+                </div>
+                {% if courses.require_quota_approval %}<p class="muted">An administrator approves the quota; students can get tokens once it is approved.</p>{% endif %}
+                <div class="form-group">
                     <label><input type="checkbox" id="courseTerms" required> {{ courses.terms_text }}</label>
                 </div>
                 <button type="submit" class="btn">Create course</button>

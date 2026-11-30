@@ -465,6 +465,22 @@
               "minimum": 0,
               "maximum": 3650
             },
+            "require_quota_approval": {
+              "type": "boolean"
+            },
+            "max_student_limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_course_limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "default_rate_k": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1
+            },
             "terms_version": {
               "type": "string",
               "minLength": 1,

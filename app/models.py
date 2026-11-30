@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import String, DateTime, Boolean, CheckConstraint, ForeignKey, Index, Integer, UniqueConstraint, text
+from sqlalchemy import BigInteger, String, DateTime, Boolean, Float, CheckConstraint, ForeignKey, Index, Integer, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from typing import Optional
 
@@ -137,8 +137,25 @@ class Course(Base):
     suspended_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     suspended_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # Usage quota: the teacher requests limits, an admin approves them
+    # (possibly changed) or rejects them. Students get tokens only once
+    # approved. Courses from before quotas count as approved, without limits.
+    quota_status: Mapped[str] = mapped_column(String(16), default="pending", server_default=text("'approved'"))
+    requested_student_limit: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    requested_course_limit: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    quota_requested_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    student_limit: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    course_limit: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Multiplies the gateway's rate limits for the course's students, in (0, 1).
+    rate_k: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quota_reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    quota_reviewed_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL", name="fk_courses_quota_reviewed_by_id"),
+        nullable=True
+    )
+    quota_review_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
-    teacher: Mapped[Optional["User"]] = relationship("User")
+    teacher: Mapped[Optional["User"]] = relationship("User", foreign_keys=[teacher_id])
     seats: Mapped[list["CourseSeat"]] = relationship(
         "CourseSeat", back_populates="course", cascade="all, delete-orphan"
     )

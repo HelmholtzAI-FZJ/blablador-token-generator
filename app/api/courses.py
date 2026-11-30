@@ -14,6 +14,7 @@ from app.api.applications import email_address
 from app.api.tokens import TOKEN_READ_LIMIT, TOKEN_WRITE_LIMIT, lock_token_owner
 from app.config import get_config
 from app.courses import (
+    QUOTA_APPROVED, check_quota_limits, quota_approved, request_quota,
     SUSPENDED_BY_TEACHER, active_course_count, close_course, course_user_for, delete_course, deliver_invitation, invitation_message,
     invitation_subject, invitation_text, invite_code_hash, is_active, is_join_code, join_code_hash,
     new_invite_code, new_join_code,
@@ -40,6 +41,14 @@ class CreateCourseRequest(BaseModel):
     ends_on: date
     max_seats: int = Field(..., ge=1)
     accept_terms: StrictBool
+    # Requested quota in tokens; None asks for no limit.
+    student_limit: int | None = Field(None, ge=1)
+    course_limit: int | None = Field(None, ge=1)
+
+
+class QuotaRequest(BaseModel):
+    student_limit: int | None = Field(None, ge=1)
+    course_limit: int | None = Field(None, ge=1)
 
 
 class CourseResponse(BaseModel):
@@ -53,10 +62,24 @@ class CourseResponse(BaseModel):
     suspended_at: str | None = None
     suspended_reason: str | None = None
     created_at: str
+    # pending, approved or rejected; students get tokens once approved.
+    quota_status: str
+    quota_approved: bool
+    requested_student_limit: int | None = None
+    requested_course_limit: int | None = None
+    student_limit: int | None = None
+    course_limit: int | None = None
+    rate_k: float | None = None
+    quota_review_note: str | None = None
 
     @classmethod
     def of(cls, course: Course) -> "CourseResponse":
         return cls(
+            quota_status=course.quota_status, quota_approved=quota_approved(course),
+            requested_student_limit=course.requested_student_limit,
+            requested_course_limit=course.requested_course_limit,
+            student_limit=course.student_limit, course_limit=course.course_limit, rate_k=course.rate_k,
+            quota_review_note=course.quota_review_note,
             id=course.id, name=course.name,
             starts_at=isoformat_utc(course.starts_at), ends_at=isoformat_utc(course.ends_at),
             max_seats=course.max_seats, seats_claimed=course.seats_claimed, active=is_active(course),
@@ -102,6 +125,9 @@ def join_url(code: str) -> str:
 
 def course_window(body: CreateCourseRequest) -> tuple[datetime, datetime]:
     settings = get_config().courses
+    problem = check_quota_limits(body.student_limit, body.course_limit)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
     if body.max_seats > settings.max_seats:
         raise HTTPException(status_code=400, detail=f"A course has at most {settings.max_seats} seats")
     if body.ends_on < body.starts_on:
@@ -167,6 +193,7 @@ async def create_course(
         max_seats=body.max_seats, seats_claimed=0, join_code_hash=code_hash,
         terms_version=settings.terms_version, terms_accepted_at=now,
     )
+    request_quota(course, body.student_limit, body.course_limit)
     db.add(course)
     await commit(db, "Failed to create course")
     logger.info("user=%s action=create_course course_id=%s starts_at=%s ends_at=%s seats=%d terms_version=%s",
@@ -197,6 +224,33 @@ async def get_course(
     db: AsyncSession = Depends(get_db),
 ) -> CourseResponse:
     return CourseResponse.of(await teacher_course(course_id, user, db))
+
+
+@router.put("/{course_id}/quota", response_model=CourseResponse, dependencies=[Depends(require_courses_enabled)])
+@limiter.limit(TOKEN_WRITE_LIMIT, key_func=user_or_ip)
+async def request_course_quota(
+    request: Request,
+    course_id: ResourceId,
+    body: QuotaRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CourseResponse:
+    """Ask for a quota (again) while it is not approved; an approved quota
+    is changed by an administrator."""
+    user = await lock_token_owner(request, user, db)
+    course = await teacher_course(course_id, user, db, lock=True)
+    if not is_active(course):
+        raise HTTPException(status_code=400, detail="The course has ended or was closed")
+    if course.quota_status == QUOTA_APPROVED:
+        raise HTTPException(status_code=409, detail="The quota is already approved; ask an administrator to change it")
+    problem = check_quota_limits(body.student_limit, body.course_limit)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    request_quota(course, body.student_limit, body.course_limit)
+    await commit(db, "Failed to request the quota")
+    logger.info("user=%s action=request_course_quota course_id=%s student_limit=%s course_limit=%s",
+                user.id, course.id, body.student_limit, body.course_limit)
+    return CourseResponse.of(course)
 
 
 def seat_status(token: Token | None, now: datetime) -> str:
@@ -409,6 +463,8 @@ def join_problem(course: Course | None, reserved: int = 0) -> str | None:
         return "This link is not valid or was already used. Ask your teacher."
     if not is_active(course) or course.teacher_id is None:
         return "This course has ended or was closed."
+    if not quota_approved(course):
+        return "This course is waiting for approval by an administrator. Try again later or ask your teacher."
     if course.seats_claimed + reserved >= course.max_seats:
         return "This course is full. Ask your teacher."
     return None
@@ -661,6 +717,8 @@ async def active_teacher_course(request: Request, course_id: str, user: User, db
     course = await teacher_course(course_id, user, db, lock=True)
     if not is_active(course):
         raise HTTPException(status_code=400, detail="The course has ended or was closed")
+    if not quota_approved(course):
+        raise HTTPException(status_code=400, detail="Invite students once an administrator approved the course")
     return user, course
 
 

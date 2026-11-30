@@ -13,6 +13,26 @@ function showCourseLink(url) {
     document.getElementById('courseLinkDisplay').hidden = false;
 }
 
+function limitText(value) {
+    return value === null || value === undefined ? 'no limit' : Number(value).toLocaleString();
+}
+
+function quotaText(course) {
+    const requested = `requested ${limitText(course.requested_student_limit)} per student, ${limitText(course.requested_course_limit)} per course`;
+    if (course.quota_status === 'approved') {
+        return `Approved: ${limitText(course.student_limit)} per student, ${limitText(course.course_limit)} per course${course.rate_k ? `, rate ×${course.rate_k}` : ''}`;
+    }
+    if (course.quota_status === 'rejected') {
+        return `<strong>Rejected</strong>${course.quota_review_note ? `: ${escapeHtml(course.quota_review_note)}` : ''} (${requested})`;
+    }
+    return `Waiting for approval (${requested})`;
+}
+
+function optionalLimit(id) {
+    const value = document.getElementById(id).value;
+    return value === '' ? null : Number(value);
+}
+
 function courseState(course) {
     if (course.suspended_at) return `Closed (${escapeHtml(course.suspended_reason || '')})`;
     if (!course.active) return 'Ended';
@@ -29,16 +49,19 @@ async function loadCourses() {
             list.innerHTML = '<p class="empty">No courses yet.</p>';
             return;
         }
-        list.innerHTML = `<table><thead><tr><th>Course</th><th>Dates</th><th>Seats</th><th>State</th><th>Actions</th></tr></thead><tbody>
+        list.innerHTML = `<table><thead><tr><th>Course</th><th>Dates</th><th>Seats</th><th>Quota</th><th>State</th><th>Actions</th></tr></thead><tbody>
             ${courses.map(course => `
             <tr>
                 <td>${escapeHtml(course.name)}</td>
                 <td>${courseDate(course.starts_at)} – ${courseDate(new Date(new Date(course.ends_at) - 1).toISOString())}</td>
                 <td>${course.seats_claimed} / ${course.max_seats}</td>
+                <td>${quotaText(course)}</td>
                 <td>${courseState(course)}</td>
                 <td>
                     <button class="btn btn-small" data-action="toggle-seats" data-id="${escapeHtml(course.id)}">Students</button>
-                    ${course.active && mailEnabled ? `
+                    ${course.active && course.quota_status !== 'approved' ? `
+                    <button class="btn btn-small" data-action="request-quota" data-id="${escapeHtml(course.id)}" data-student="${course.requested_student_limit ?? ''}" data-course="${course.requested_course_limit ?? ''}">Request quota</button>` : ''}
+                    ${course.active && course.quota_approved && mailEnabled ? `
                     <button class="btn btn-small" data-action="open-invite" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}">Add students</button>` : ''}
                     ${course.active ? `
                     <button class="btn btn-small" data-action="change-seats" data-id="${escapeHtml(course.id)}" data-seats="${course.max_seats}" data-used="${course.seats_claimed}">Seats</button>` : ''}
@@ -48,7 +71,7 @@ async function loadCourses() {
                     <button class="btn btn-small btn-danger" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}">Delete</button>`}
                 </td>
             </tr>
-            <tr class="members-row" id="seats-${escapeHtml(course.id)}" hidden><td colspan="5"><div class="members-panel"></div></td></tr>
+            <tr class="members-row" id="seats-${escapeHtml(course.id)}" hidden><td colspan="6"><div class="members-panel"></div></td></tr>
             `).join('')}</tbody></table>`;
     } catch (e) {
         list.innerHTML = `<p class="empty">Failed to load courses: ${escapeHtml(e.message)}</p>`;
@@ -146,6 +169,8 @@ document.getElementById('createCourseForm').addEventListener('submit', async (ev
         ends_on: document.getElementById('courseEnds').value,
         max_seats: Number(document.getElementById('courseSeats').value),
         accept_terms: document.getElementById('courseTerms').checked,
+        student_limit: optionalLimit('courseStudentLimit'),
+        course_limit: optionalLimit('courseCourseLimit'),
     };
     const response = await fetch('/courses', {
         method: 'POST',
@@ -162,7 +187,32 @@ document.getElementById('createCourseForm').addEventListener('submit', async (ev
     loadCourses();
 });
 
+function askLimit(question, current) {
+    const answer = prompt(`${question} (empty: no limit)`, current);
+    if (answer === null) return undefined;
+    if (answer.trim() === '') return null;
+    const value = Number(answer);
+    if (!Number.isInteger(value) || value < 1) {
+        alert('Enter a whole number of tokens, or nothing for no limit');
+        return undefined;
+    }
+    return value;
+}
+
 registerActions({
+    'request-quota': async (el) => {
+        const studentLimit = askLimit('Tokens per student', el.dataset.student);
+        if (studentLimit === undefined) return;
+        const courseLimit = askLimit('Tokens for the whole course', el.dataset.course);
+        if (courseLimit === undefined) return;
+        const response = await fetch(`/courses/${encodeURIComponent(el.dataset.id)}/quota`, {
+            method: 'PUT',
+            headers: csrfHeaders({'Content-Type': 'application/json'}),
+            body: JSON.stringify({student_limit: studentLimit, course_limit: courseLimit}),
+        });
+        if (!response.ok) alert(`Quota not requested: ${await errorMessage(response)}`);
+        loadCourses();
+    },
     'open-invite': (el) => {
         const form = document.getElementById('inviteForm');
         document.getElementById('inviteCourse').value = el.dataset.id;

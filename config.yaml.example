@@ -142,6 +142,14 @@ courses:
   admin_can_view_invitation_links: false
   # Sends per invitation, the first included.
   max_invitation_sends: 3   # 0: no limit (testing)
+  # Students get tokens only once an administrator approved the course's quota
+  # (tokens per student and per course), which the teacher requests.
+  require_quota_approval: true
+  max_student_limit: 10000000
+  max_course_limit: 1000000000
+  # Multiplies the gateway's rate limits for students (policy.rateK), in (0, 1);
+  # administrators may set another value per course.
+  default_rate_k: 0.5
   # Bump terms_version when terms_text changes; courses record the version accepted.
   terms_version: "1"
   # terms_text: "..."

@@ -295,17 +295,17 @@
         <div id="courses-tab" class="tab-content">
             <div class="card">
                 <h3>Courses</h3>
-                <p>Make a user a teacher on the Users tab. Suspending a course revokes all its tokens and disables its join link.</p>
+                <p>Make a user a teacher on the Users tab. Approve, change or reject the quota a teacher requested; students get tokens once it is approved. Suspending a course revokes all its tokens and disables its join link.</p>
                 <div>
                     <button class="btn btn-small" id="coursesPrevious" data-action="courses-previous" disabled>Previous</button>
                     <button class="btn btn-small" id="coursesNext" data-action="courses-next" disabled>Next</button>
                 </div>
                 <table>
                     <thead>
-                        <tr><th>Course</th><th>Teacher</th><th>Runs</th><th>Seats</th><th>State</th><th>Actions</th></tr>
+                        <tr><th>Course</th><th>Teacher</th><th>Runs</th><th>Seats</th><th>Quota</th><th>State</th><th>Actions</th></tr>
                     </thead>
                     <tbody id="coursesTableBody">
-                        <tr><td colspan="6" class="empty">Loading...</td></tr>
+                        <tr><td colspan="7" class="empty">Loading...</td></tr>
                     </tbody>
                 </table>
             </div>

@@ -351,7 +351,7 @@ async function loadCourses(page = 1) {
         document.getElementById('coursesPrevious').disabled = page <= 1;
         document.getElementById('coursesNext').disabled = response.headers.get('X-Has-More') !== 'true';
         if (courses.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" class="empty">No courses</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="empty">No courses</td></tr>';
             return;
         }
         tbody.innerHTML = courses.map(course => `
@@ -360,16 +360,19 @@ async function loadCourses(page = 1) {
                 <td>${course.teacher_email ? `${escapeHtml(course.teacher_name)} &lt;${escapeHtml(course.teacher_email)}&gt;` : '<span class="muted">deleted</span>'}</td>
                 <td>${toLocalDate(course.starts_at)} – ${toLocalDateTime(course.ends_at)}</td>
                 <td>${course.seats_claimed} / ${course.max_seats}</td>
+                <td>${adminQuotaText(course)}</td>
                 <td>${course.suspended_at ? `Closed: ${escapeHtml(course.suspended_reason || '')}` : (course.active ? 'Active' : 'Ended')}</td>
-                <td><button class="btn btn-small" data-action="course-invitations" data-id="${escapeHtml(course.id)}">Students</button>
+                <td>${course.active ? `<button class="btn btn-small" data-action="approve-quota" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}" data-student="${(course.quota_status === 'approved' ? course.student_limit : course.requested_student_limit) ?? ''}" data-course="${(course.quota_status === 'approved' ? course.course_limit : course.requested_course_limit) ?? ''}" data-rate="${course.rate_k ?? ''}">${course.quota_status === 'approved' ? 'Change quota' : 'Approve quota'}</button>` : ''}
+                    ${course.active && course.quota_status === 'pending' ? `<button class="btn btn-small btn-danger" data-action="reject-quota" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}">Reject quota</button>` : ''}
+                    <button class="btn btn-small" data-action="course-invitations" data-id="${escapeHtml(course.id)}">Students</button>
                     ${course.active
                     ? `<button class="btn btn-small btn-danger" data-action="suspend-course" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}">Suspend</button>`
                     : ''}
                     <button class="btn btn-small btn-danger" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}" data-active="${course.active}">Delete</button></td>
             </tr>
-            <tr id="course-invitations-${escapeHtml(course.id)}" hidden><td colspan="6"></td></tr>`).join('');
+            <tr id="course-invitations-${escapeHtml(course.id)}" hidden><td colspan="7"></td></tr>`).join('');
     } catch (e) {
-        tbody.innerHTML = '<tr><td colspan="6" class="empty">Failed to load courses</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="empty">Failed to load courses</td></tr>';
     }
 }
 
@@ -423,6 +426,61 @@ async function toggleCourseInvitations(courseId) {
                 <td>${invitation.link ? `<a href="${escapeHtml(invitation.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(invitation.link)}</a>` : ''}</td>
             </tr>`).join('')}
         </tbody></table>`);
+}
+
+function quotaLimit(value) {
+    return value === null || value === undefined ? 'no limit' : Number(value).toLocaleString();
+}
+
+function adminQuotaText(course) {
+    const requested = `requested ${quotaLimit(course.requested_student_limit)} / student, ${quotaLimit(course.requested_course_limit)} / course`;
+    if (course.quota_status === 'approved') {
+        return `Approved: ${quotaLimit(course.student_limit)} / student, ${quotaLimit(course.course_limit)} / course, rateK ${course.rate_k ?? '–'}`;
+    }
+    if (course.quota_status === 'rejected') {
+        return `Rejected${course.quota_review_note ? `: ${escapeHtml(course.quota_review_note)}` : ''}<br><span class="muted">${requested}</span>`;
+    }
+    return `<strong>Pending</strong><br><span class="muted">${requested}</span>`;
+}
+
+function askNumber(question, current, check) {
+    const answer = prompt(question, current);
+    if (answer === null) return undefined;
+    if (answer.trim() === '') return null;
+    const value = Number(answer);
+    if (!check(value)) {
+        alert('That value is not allowed');
+        return undefined;
+    }
+    return value;
+}
+
+async function approveQuota(el) {
+    const whole = (value) => Number.isInteger(value) && value >= 1;
+    const studentLimit = askNumber(`Tokens per student for "${el.dataset.name}" (empty: no limit)`, el.dataset.student, whole);
+    if (studentLimit === undefined) return;
+    const courseLimit = askNumber('Tokens for the whole course (empty: no limit)', el.dataset.course, whole);
+    if (courseLimit === undefined) return;
+    const rateK = askNumber('rateK, the rate-limit factor for students, between 0 and 1 (empty: default)', el.dataset.rate,
+        (value) => value > 0 && value < 1);
+    if (rateK === undefined) return;
+    const body = {student_limit: studentLimit, course_limit: courseLimit};
+    if (rateK !== null) body.rate_k = rateK;
+    const response = await fetch(`/api/admin/courses/${encodeURIComponent(el.dataset.id)}/quota/approve`, {
+        method: 'POST', headers: csrfHeaders({'Content-Type': 'application/json'}), body: JSON.stringify(body),
+    });
+    if (!response.ok) alert(`Quota not approved: ${await errorMessage(response)}`);
+    loadCourses(coursesPage);
+}
+
+async function rejectQuota(el) {
+    const note = prompt(`Why is the quota of "${el.dataset.name}" rejected? The teacher sees this note.`);
+    if (!note) return;
+    const response = await fetch(`/api/admin/courses/${encodeURIComponent(el.dataset.id)}/quota/reject`, {
+        method: 'POST', headers: csrfHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({note}),
+    });
+    if (!response.ok) alert(`Quota not rejected: ${await errorMessage(response)}`);
+    loadCourses(coursesPage);
 }
 
 async function suspendCourse(courseId, name) {
@@ -484,6 +542,8 @@ registerActions({
         loadApplications();
     },
     'toggle-teacher': (el) => toggleTeacher(el.dataset.id, el.dataset.account, el.dataset.teacher === 'true'),
+    'approve-quota': (el) => approveQuota(el),
+    'reject-quota': (el) => rejectQuota(el),
     'suspend-course': (el) => suspendCourse(el.dataset.id, el.dataset.name),
     'course-invitations': (el) => toggleCourseInvitations(el.dataset.id),
     'delete-course': (el) => deleteCourse(el.dataset.id, el.dataset.name, el.dataset.active === 'true'),
