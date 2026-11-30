@@ -245,6 +245,9 @@ config:
   admin:
     admin_subjects: []
     admin_emails: []
+  admin_panel:
+    token_page_size: 100
+    token_search_page_size: 50
   smtp:
     enabled: false
     host: ''

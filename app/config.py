@@ -167,6 +167,11 @@ class AdminConfig(SecurityConfigModel):
     admin_subjects: List[str] = []
 
 
+class AdminPanelConfig(SecurityConfigModel):
+    token_page_size: int = Field(100, ge=10, le=500)
+    token_search_page_size: int = Field(50, ge=10, le=500)
+
+
 class SmtpConfig(SecurityConfigModel):
     """Outgoing mail, used to tell admins about applications without owners."""
     enabled: bool = False
@@ -326,6 +331,7 @@ class Config(SecurityConfigModel):
     tokens: TokenConfig = TokenConfig()
     rate_limits: RateLimitConfig = RateLimitConfig()
     admin: AdminConfig = AdminConfig()
+    admin_panel: AdminPanelConfig = AdminPanelConfig()
     smtp: SmtpConfig = SmtpConfig()
     notifications: NotificationsConfig = NotificationsConfig()
     courses: CourseConfig = CourseConfig()

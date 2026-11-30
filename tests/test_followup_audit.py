@@ -593,7 +593,7 @@ class TestAdministration:
         reference = identity_reference(subject="audited-user")
         assert any("action=update_user" in line and "was_admin=False is_admin=True" in line for line in lines)
         assert any("action=list_users" in line for line in lines)
-        assert any("action=search_token found=False" in line for line in lines)
+        assert any("action=search_token page=1 matches=0" in line for line in lines)
         assert any("action=delete_user" in line and f"identity={reference}" in line for line in lines)
         assert any("action=restore_oauth_identity" in line and f"identity={reference}" in line for line in lines)
         assert not any("audited-user" in line for line in lines)

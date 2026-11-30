@@ -18,6 +18,11 @@ All notable changes to this project are documented here. The format follows
   settings `courses.require_quota_approval` (default `true`),
   `max_student_limit`, `max_course_limit` and `default_rate_k`. Migration
   0010; existing courses count as approved, without limits.
+### Changed
+
+- The admin token search also matches the token name, application name, and
+  the user's name and email, showing matches newest first, 50 per page. The page sizes of the
+  token list and search are set in the new `admin_panel` configuration section.
 
 ## [1.4.0] - 2026-11-30
 

@@ -21,8 +21,8 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, text
-from sqlalchemy.orm import joinedload
+from sqlalchemy import func, or_, select, text
+from sqlalchemy.orm import aliased, joinedload
 from app import __version__
 from app.config import get_config
 from app.database import init_db, close_db, get_db, lock_user_for_update
@@ -407,7 +407,8 @@ def form_csrf_valid(request: Request, submitted: str) -> bool:
 
 
 async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, tokens: list[Token],
-                              searched: bool, page: int = 1, has_next: bool = False):
+                              searched: bool, page: int = 1, has_next: bool = False,
+                              search_query: str = ""):
     orphaned = (await db.execute(orphaned_query())).scalars().all()
     return templates.TemplateResponse(request, "admin.html", {
         "app_name": config.app.name,
@@ -417,6 +418,7 @@ async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, t
         "searched": searched,
         "page": page,
         "has_next": has_next,
+        "search_query": search_query,
         "csrf_token": request.state.csrf_token,
         "login_name": config.login.name,
         "local_enabled": config.local.enabled,
@@ -431,7 +433,7 @@ async def admin_tokens(
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    page_size = 100
+    page_size = config.admin_panel.token_page_size
     result = await db.execute(
         select(Token)
         .options(joinedload(Token.user), joinedload(Token.application), joinedload(Token.created_by))
@@ -451,6 +453,7 @@ async def admin_token_search(
     request: Request,
     token: str = Form(..., max_length=256),
     csrf_token: str = Form(..., max_length=256),
+    page: int = Form(1, ge=1, le=1000000),
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
@@ -458,14 +461,38 @@ async def admin_token_search(
     # proxy logs and browser history.
     if not form_csrf_valid(request, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
+    query = token.strip()
+    page_size = config.admin_panel.token_search_page_size
+    term = query.lower()
+    owner, creator = aliased(User), aliased(User)
     result = await db.execute(
         select(Token)
+        .outerjoin(owner, Token.user_id == owner.id)
+        .outerjoin(creator, Token.created_by_id == creator.id)
+        .outerjoin(Application, Token.application_id == Application.id)
         .options(joinedload(Token.user), joinedload(Token.application), joinedload(Token.created_by))
-        .where(Token.token_hash == hash_token(token.strip()))
+        .where(or_(
+            Token.token_hash == hash_token(query),
+            func.lower(Token.name).contains(term, autoescape=True),
+            func.lower(Application.name).contains(term, autoescape=True),
+            func.lower(owner.name).contains(term, autoescape=True),
+            func.lower(owner.email).contains(term, autoescape=True),
+            func.lower(creator.name).contains(term, autoescape=True),
+            func.lower(creator.email).contains(term, autoescape=True),
+        ))
+        .order_by(Token.created_at.desc(), Token.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size + 1)
     )
-    found = result.scalar_one_or_none()
-    _audit.info("admin=%s action=search_token found=%s", admin.id, found is not None)
-    return await render_admin_tokens(request, admin, db, [found] if found else [], searched=True)
+    found = list(result.unique().scalars().all())
+    has_next = len(found) > page_size
+    found = found[:page_size]
+    _audit.info("admin=%s action=search_token page=%d matches=%d", admin.id, page, len(found))
+    # The query is echoed only to page through many matches, never for a
+    # single exact token-value hit.
+    paged = page > 1 or has_next
+    return await render_admin_tokens(request, admin, db, found, searched=True, page=page,
+                                     has_next=has_next, search_query=query if paged else "")
 
 
 @app.post("/logout")
