@@ -38,6 +38,8 @@ class User(Base):
     session_epoch: Mapped[int] = mapped_column(Integer, default=0)
     # Granted by an admin: may run courses.
     is_teacher: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # When the user asked for the teacher role; cleared once decided.
+    teacher_requested_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     # Created by using a mailed course invitation: owns course tokens, cannot
     # sign in, and never gets a password or a role. Replaced by the real
     # account when someone signs in with this address verified.

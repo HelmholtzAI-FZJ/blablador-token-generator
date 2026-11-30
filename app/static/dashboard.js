@@ -851,7 +851,26 @@ function showTab(name) {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === `${name}-tab`));
 }
 
+async function requestTeacherRole(button) {
+    if (!confirm('Ask the administrators for the teacher role?')) return;
+    button.disabled = true;
+    const response = await fetch('/courses/teacher-request', {method: 'POST', headers: csrfHeaders()});
+    if (!response.ok) {
+        button.disabled = false;
+        alert(`Request failed: ${await errorMessage(response)}`);
+        return;
+    }
+    const result = await response.json();
+    const status = document.getElementById('teacherRequestStatus');
+    status.querySelector('[data-utc-date]').textContent = toLocalDate(result.teacher_requested_at);
+    status.hidden = false;
+    button.hidden = true;
+}
+
+document.querySelectorAll('[data-utc-date]').forEach(el => { el.textContent = toLocalDate(el.dataset.utcDate); });
+
 registerActions({
+    'request-teacher-role': (el) => requestTeacherRole(el),
     'switch-tab': (el) => {
         showTab(el.dataset.tab);
         history.replaceState(null, '', `#${el.dataset.tab}`);

@@ -484,6 +484,12 @@
             "require_quota_approval": {
               "type": "boolean"
             },
+            "allow_teacher_requests": {
+              "type": "boolean"
+            },
+            "notify_by_mail": {
+              "type": "boolean"
+            },
             "max_student_limit": {
               "type": "integer",
               "minimum": 1

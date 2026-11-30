@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Teacher-role requests. Users without the role see **Request teacher role**
+  on their dashboard; the admin Users tab marks the request, **Make Teacher**
+  grants it and **Decline** removes it. Setting
+  `courses.allow_teacher_requests` (default `true`); migration 0011 adds
+  `users.teacher_requested_at`.
+- Course mail (needs `smtp.enabled`): administrators are mailed about
+  teacher-role requests, new courses and quota requests; the user is mailed
+  when the teacher role is granted and when a course quota is approved or
+  rejected (with the note). Setting `courses.notify_by_mail` (default `true`).
+
 ## [1.5.0] - 2026-11-30
 
 ### Added

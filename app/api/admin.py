@@ -17,6 +17,7 @@ from app.auth import (
     get_current_admin, get_current_user, hash_password_async, invalidate_sessions, normalize_email,
     validate_password_strength,
 )
+from app import course_mail
 from app.api.applications import delete_application_and_tokens
 from app.courses import (
     QUOTA_PENDING, QUOTA_REJECTED, apply_quota, check_quota_limits, quota_approved,
@@ -114,6 +115,7 @@ class UserResponse(BaseModel):
     is_teacher: bool = False
     # Created by using a mailed course invitation; cannot sign in.
     is_course_user: bool = False
+    teacher_requested_at: str | None = None
     created_at: str
     unity_id: str | None = None
     has_password: bool = False
@@ -123,6 +125,7 @@ class UserResponse(BaseModel):
         return cls(
             id=user.id, email=user.email, name=user.name, is_admin=user.is_admin,
             is_teacher=bool(user.is_teacher), is_course_user=bool(user.is_course_user),
+            teacher_requested_at=isoformat_utc(user.teacher_requested_at),
             created_at=isoformat_utc(user.created_at),
             unity_id=user.unity_id, has_password=user.password_hash is not None,
         )
@@ -151,6 +154,8 @@ class UpdateUserRequest(BaseModel):
     password: str | None = Field(None, min_length=8, max_length=128)
     is_admin: StrictBool | None = None
     is_teacher: StrictBool | None = None
+    # False declines an open teacher-role request.
+    teacher_requested: Literal[False] | None = None
 
 
 class RestoreOAuthRequest(BaseModel):
@@ -423,10 +428,15 @@ async def update_user(
         await invalidate_sessions(user, db)
     was_teacher = bool(user.is_teacher)
     closed_courses = []
+    teacher_granted = False
     if body.is_teacher is not None and body.is_teacher != was_teacher:
         user.is_teacher = body.is_teacher
+        teacher_granted = body.is_teacher
         if not body.is_teacher:
             closed_courses = await close_courses_of(db, user, TEACHER_ROLE_REMOVED)
+    request_declined = body.teacher_requested is False and user.teacher_requested_at is not None
+    if user.is_teacher or request_declined:
+        user.teacher_requested_at = None
 
     try:
         await db.commit()
@@ -437,7 +447,7 @@ async def update_user(
 
     logger.info(
         "admin=%s action=update_user user_id=%s was_admin=%s is_admin=%s was_teacher=%s is_teacher=%s "
-        "courses_closed=%d password_changed=%s name_changed=%s",
+        "courses_closed=%d teacher_request_declined=%s password_changed=%s name_changed=%s",
         admin.id,
         user.id,
         was_admin,
@@ -445,9 +455,12 @@ async def update_user(
         was_teacher,
         user.is_teacher,
         len(closed_courses),
+        request_declined,
         body.password is not None,
         body.name is not None,
     )
+    if teacher_granted:
+        course_mail.teacher_role_granted(user)
     return UserResponse.of(user)
 
 
@@ -754,6 +767,7 @@ async def approve_course_quota(
         raise HTTPException(status_code=500, detail="Failed to approve the quota")
     logger.info("admin=%s action=approve_course_quota course_id=%s student_limit=%s course_limit=%s rate_k=%s",
                 admin.id, course.id, course.student_limit, course.course_limit, course.rate_k)
+    course_mail.course_quota_approved(course, course.teacher)
     return admin_course_response(course)
 
 
@@ -781,6 +795,7 @@ async def reject_course_quota(
         await db.rollback()
         raise HTTPException(status_code=500, detail="Failed to reject the quota")
     logger.info("admin=%s action=reject_course_quota course_id=%s", admin.id, course.id)
+    course_mail.course_quota_rejected(course, course.teacher)
     return admin_course_response(course)
 
 

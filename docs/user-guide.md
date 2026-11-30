@@ -62,7 +62,13 @@ counting revoked and expired ones). Delete revoked tokens you no longer need.
 
 ## Courses
 
+To run courses, ask for the teacher role with **Request teacher role** on
+the dashboard. The administrators are told by email, and you get an email
+once the role is granted.
+
 If an administrator made you a teacher, the dashboard has a **Courses** card.
+The administrators are mailed about each new course, and you are mailed when
+its quota is approved or rejected.
 
 1. Enter the course name, the first and last day, the number of seats and
    the quota you need (tokens per student and for the whole course; leave

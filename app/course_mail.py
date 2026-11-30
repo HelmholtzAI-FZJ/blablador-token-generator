@@ -1,0 +1,96 @@
+"""Mail about teacher roles and courses: requests go to the administrators,
+decisions to the person who asked. Sent after the change is committed, in
+the background; a failed send is logged and never fails the request."""
+from datetime import timedelta
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_config
+from app.courses import QUOTA_APPROVED
+from app.mailer import send_mail_later
+from app.memberships import admin_recipients
+from app.models import Course, User
+
+
+def _enabled() -> bool:
+    config = get_config()
+    return config.smtp.enabled and config.courses.notify_by_mail
+
+
+def _url(path: str) -> str:
+    return f"{get_config().app.api_url.rstrip('/')}{path}"
+
+
+def _limit(value: int | None) -> str:
+    return "no limit" if value is None else f"{value:,} tokens"
+
+
+def _dates(course: Course) -> str:
+    last = (course.ends_at - timedelta(days=1)).date().isoformat()
+    return f"{course.starts_at.date().isoformat()} to {last} (UTC)"
+
+
+def _sign(body: str) -> str:
+    return f"{body}Kind regards,\n{get_config().app.name}\n"
+
+
+async def _to_admins(db: AsyncSession, subject: str, body: str) -> None:
+    if _enabled():
+        send_mail_later(await admin_recipients(db), f"{get_config().app.name}: {subject}", _sign(body))
+
+
+def _to_user(user: User | None, subject: str, body: str) -> None:
+    if _enabled() and user is not None and user.email:
+        send_mail_later([user.email], f"{get_config().app.name}: {subject}", _sign(body))
+
+
+async def teacher_role_requested(db: AsyncSession, user: User) -> None:
+    await _to_admins(
+        db, "teacher role requested",
+        f"{user.name} <{user.email}> asks for the teacher role, to run courses.\n\n"
+        f"Grant it with \"Make Teacher\" in the admin panel, Users tab:\n{_url('/admin/tokens')}\n\n",
+    )
+
+
+def teacher_role_granted(user: User) -> None:
+    _to_user(
+        user, "you can now run courses",
+        f"Dear {user.name},\n\nAn administrator gave you the teacher role. "
+        f"You can now create courses in the \"My courses\" tab of your dashboard:\n{_url('/dashboard')}\n\n",
+    )
+
+
+async def course_quota_requested(db: AsyncSession, course: Course, teacher: User, *, new: bool) -> None:
+    pending = course.quota_status != QUOTA_APPROVED
+    what = "new course" if new else "course quota request"
+    action = ("Students get tokens only once you approve its quota; approve or reject it"
+              if pending else "Its quota applied at once (no approval needed); review it")
+    await _to_admins(
+        db, f"{what} \"{course.name}\"",
+        f"{teacher.name} <{teacher.email}> "
+        f"{'created the course' if new else 'asks for a quota for the course'} \"{course.name}\".\n\n"
+        f"Dates: {_dates(course)}\nSeats: {course.max_seats}\n"
+        f"Requested per student: {_limit(course.requested_student_limit)}\n"
+        f"Requested per course: {_limit(course.requested_course_limit)}\n\n"
+        f"{action} in the admin panel, Courses tab:\n{_url('/admin/tokens')}\n\n",
+    )
+
+
+def course_quota_approved(course: Course, teacher: User | None) -> None:
+    _to_user(
+        teacher, f"course \"{course.name}\" approved",
+        f"Dear {teacher.name if teacher else ''},\n\nAn administrator approved the quota of your course "
+        f"\"{course.name}\" ({_dates(course)}).\n\n"
+        f"Per student: {_limit(course.student_limit)}\nPer course: {_limit(course.course_limit)}\n\n"
+        f"Students can now get their tokens with the join link or an invitation. "
+        f"Manage the course on your dashboard:\n{_url('/dashboard')}\n\n",
+    )
+
+
+def course_quota_rejected(course: Course, teacher: User | None) -> None:
+    _to_user(
+        teacher, f"course \"{course.name}\" not approved",
+        f"Dear {teacher.name if teacher else ''},\n\nAn administrator did not approve the quota of your course "
+        f"\"{course.name}\".\n\nNote: {course.quota_review_note}\n\n"
+        f"You can request a quota again on your dashboard:\n{_url('/dashboard')}\n\n",
+    )

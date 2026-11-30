@@ -20,6 +20,7 @@ from app.courses import (
     new_invite_code, new_join_code,
     open_invitation_count, open_invitations,
 )
+from app import course_mail
 from app.mailer import run_later
 from app.rate_limit import limiter, RATE_LIMITS, user_or_ip
 from app.timeutil import isoformat_utc, utcnow
@@ -196,10 +197,41 @@ async def create_course(
     request_quota(course, body.student_limit, body.course_limit)
     db.add(course)
     await commit(db, "Failed to create course")
+    await course_mail.course_quota_requested(db, course, user, new=True)
     logger.info("user=%s action=create_course course_id=%s starts_at=%s ends_at=%s seats=%d terms_version=%s",
                 user.id, course.id, isoformat_utc(starts_at), isoformat_utc(ends_at), body.max_seats,
                 settings.terms_version)
     return CourseWithLinkResponse(**CourseResponse.of(course).model_dump(), join_url=join_url(code))
+
+
+class TeacherRequestResponse(BaseModel):
+    teacher_requested_at: str | None
+
+
+@router.post("/teacher-request", response_model=TeacherRequestResponse,
+             dependencies=[Depends(require_courses_enabled)])
+@limiter.limit(TOKEN_WRITE_LIMIT, key_func=user_or_ip)
+async def request_teacher_role(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TeacherRequestResponse:
+    """Ask the administrators for the teacher role; asking again while the
+    request is open changes nothing and sends no further mail."""
+    if not get_config().courses.allow_teacher_requests:
+        raise HTTPException(status_code=404, detail="Teacher role requests are not enabled")
+    user = await lock_token_owner(request, user, db)
+    if user.is_teacher:
+        raise HTTPException(status_code=409, detail="You already have the teacher role")
+    if user.is_course_user:
+        raise HTTPException(status_code=403, detail="Sign in with your own account to request the teacher role")
+    if user.teacher_requested_at is not None:
+        return TeacherRequestResponse(teacher_requested_at=isoformat_utc(user.teacher_requested_at))
+    user.teacher_requested_at = utcnow()
+    await commit(db, "Failed to request the teacher role")
+    logger.info("user=%s action=request_teacher_role", user.id)
+    await course_mail.teacher_role_requested(db, user)
+    return TeacherRequestResponse(teacher_requested_at=isoformat_utc(user.teacher_requested_at))
 
 
 @router.get("", response_model=list[CourseResponse], dependencies=[Depends(require_courses_enabled)])
@@ -248,6 +280,7 @@ async def request_course_quota(
         raise HTTPException(status_code=400, detail=problem)
     request_quota(course, body.student_limit, body.course_limit)
     await commit(db, "Failed to request the quota")
+    await course_mail.course_quota_requested(db, course, user, new=False)
     logger.info("user=%s action=request_course_quota course_id=%s student_limit=%s course_limit=%s",
                 user.id, course.id, body.student_limit, body.course_limit)
     return CourseResponse.of(course)
