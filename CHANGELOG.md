@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The admin token search also matches the token name, application name, and
+  the user's name and email, showing matches newest first, 50 per page. The page sizes of the
+  token list and search are set in the new `admin_panel` configuration section.
+
 ## [1.4.0] - 2026-11-30
 
 ### Added

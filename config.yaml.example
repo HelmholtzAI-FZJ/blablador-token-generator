@@ -154,6 +154,12 @@ admin:
   # verified (email_verified: true) or oauth.trust_provider_emails is true.
   admin_emails: []
 
+admin_panel:
+  # Tokens per page in the admin Tokens tab (10-500).
+  token_page_size: 100
+  # Matches per page in the admin token search (10-500).
+  token_search_page_size: 50
+
 smtp:
   # Email the administrators when an application loses its last owner.
   enabled: false

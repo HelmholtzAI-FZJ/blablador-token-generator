@@ -178,6 +178,15 @@ in the admin panel. See [Administration](operations/administration.md).
 | `admin_subjects` | `[]` | OAuth subjects. Preferred: a subject cannot be chosen by the user. |
 | `admin_emails` | `[]` | Emails, honoured only when the provider marks the email verified (or `oauth.trust_provider_emails`). |
 
+## `admin_panel`
+
+Page sizes in the admin panel.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `token_page_size` | `100` | Tokens per page in the **Tokens** tab, 10–500. |
+| `token_search_page_size` | `50` | Matches per page in the token search, 10–500. |
+
 ## `smtp`
 
 Outgoing mail. The service emails the administrators (accounts with the admin
