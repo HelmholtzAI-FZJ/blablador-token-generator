@@ -254,6 +254,10 @@ end of the last day. See the [user guide](user-guide.md#courses).
 | `invitation_max_body_chars` | `4000` | Longest message a teacher may write. |
 | `admin_can_view_invitation_links` | `false` | For testing: keep each unused invitation's link so administrators can open it (admin Courses tab, Invitations). Otherwise links are stored only as hashes. Keep off in production. |
 | `max_invitation_sends` | `3` | How often one invitation may be sent (resends and reissues included). `0` means no limit, for testing; `rate_limits.course_invite` still limits how fast a teacher sends. |
+| `require_quota_approval` | `true` | Students get tokens (join link or invitation) only after an administrator approved the course's quota. Teachers request a limit per student and per course; administrators approve it as requested or changed, or reject it with a note. When false, the request applies at once. Courses created before quotas count as approved, without limits. |
+| `max_student_limit` | `10000000` | Largest token limit per student a teacher may request or an administrator grant. |
+| `max_course_limit` | `1000000000` | Largest token limit per course. |
+| `default_rate_k` | `0.5` | Rate-limit multiplier for students, strictly between 0 and 1, reported to the gateway as `policy.rateK`. Administrators may set another value per course when approving. |
 | `terms_version` | `"1"` | Version of the teacher terms, stored with each course. Change it together with `terms_text`. |
 | `terms_text` | (built-in text) | Terms a teacher must accept to create a course. |
 

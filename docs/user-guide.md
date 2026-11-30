@@ -64,9 +64,13 @@ counting revoked and expired ones). Delete revoked tokens you no longer need.
 
 If an administrator made you a teacher, the dashboard has a **Courses** card.
 
-1. Enter the course name, the first and last day, and the number of seats, and
-   accept the terms. A course lasts at most 21 days and has at most 60 seats
-   by default; you can run one course at a time.
+1. Enter the course name, the first and last day, the number of seats and
+   the quota you need (tokens per student and for the whole course; leave
+   empty for no limit), and accept the terms. A course lasts at most 21 days
+   and has at most 60 seats by default; you can run one course at a time.
+   An administrator approves the quota, possibly changed, or rejects it with
+   a note; after a rejection, **Request quota** asks again. Students can get
+   tokens, and you can send invitations, only once it is approved.
 2. Copy the **join link** and share it with your students only. It is shown
    once; **New join link** replaces it (the old one stops working).
 3. Each student signs in, opens the link and presses **Join and get my token**.

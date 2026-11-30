@@ -23,3 +23,4 @@ local:
 
 courses:
   enabled: true
+  require_quota_approval: false

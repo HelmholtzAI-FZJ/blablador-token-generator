@@ -19,6 +19,50 @@ SUSPENDED_BY_ADMIN = "suspended_by_admin"
 TEACHER_ROLE_REMOVED = "teacher_role_removed"
 TEACHER_DELETED = "teacher_deleted"
 
+QUOTA_PENDING = "pending"
+QUOTA_APPROVED = "approved"
+QUOTA_REJECTED = "rejected"
+
+
+def quota_approved(course: Course) -> bool:
+    return course.quota_status == QUOTA_APPROVED or not get_config().courses.require_quota_approval
+
+
+def check_quota_limits(student_limit: int | None, course_limit: int | None) -> str | None:
+    """Why requested or approved limits are not acceptable, or None."""
+    settings = get_config().courses
+    if student_limit is not None and student_limit > settings.max_student_limit:
+        return f"The limit per student is at most {settings.max_student_limit}"
+    if course_limit is not None and course_limit > settings.max_course_limit:
+        return f"The limit per course is at most {settings.max_course_limit}"
+    if student_limit is not None and course_limit is not None and student_limit > course_limit:
+        return "The limit per student cannot exceed the limit per course"
+    return None
+
+
+def request_quota(course: Course, student_limit: int | None, course_limit: int | None) -> None:
+    """Record a teacher's request; applied at once when no approval is
+    required. The caller commits."""
+    now = utcnow()
+    course.requested_student_limit = student_limit
+    course.requested_course_limit = course_limit
+    course.quota_requested_at = now
+    course.quota_review_note = None
+    if get_config().courses.require_quota_approval:
+        course.quota_status = QUOTA_PENDING
+    else:
+        apply_quota(course, student_limit, course_limit, course.rate_k, None, now)
+
+
+def apply_quota(course: Course, student_limit: int | None, course_limit: int | None,
+                rate_k: float | None, reviewer_id: str | None, now: datetime | None = None) -> None:
+    course.quota_status = QUOTA_APPROVED
+    course.student_limit = student_limit
+    course.course_limit = course_limit
+    course.rate_k = rate_k if rate_k is not None else get_config().courses.default_rate_k
+    course.quota_reviewed_at = now or utcnow()
+    course.quota_reviewed_by_id = reviewer_id
+
 
 def new_join_code() -> tuple[str, str]:
     """A join code and the hash stored for it."""

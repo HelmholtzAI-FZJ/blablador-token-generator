@@ -276,6 +276,10 @@ config:
     invitation_max_body_chars: 4000
     max_invitation_sends: 3
     admin_can_view_invitation_links: false
+    require_quota_approval: true
+    max_student_limit: 10000000
+    max_course_limit: 1000000000
+    default_rate_k: 0.5
     terms_version: '1'
   local:
     enabled: false

@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Course quotas. A teacher requests a token limit per student and per course
+  when creating a course (or later, after a rejection, with **Request
+  quota**); an administrator approves it as requested or changed, sets the
+  rate-limit factor `rateK` (strictly between 0 and 1), or rejects it with a
+  note. Students get tokens, and invitations can be sent, only once it is
+  approved. Validation and `/api/v1/user` report a course token's
+  `policy.rateK` and `quota.student_limit` / `quota.course_limit`. New
+  settings `courses.require_quota_approval` (default `true`),
+  `max_student_limit`, `max_course_limit` and `default_rate_k`. Migration
+  0010; existing courses count as approved, without limits.
 ### Changed
 
 - The admin token search also matches the token name, application name, and

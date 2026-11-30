@@ -45,6 +45,18 @@ class CourseInfo(BaseModel):
     student_email: str | None = None
 
 
+class PolicyInfo(BaseModel):
+    """How the gateway treats a course's students: rateK multiplies its
+    rate limits and lies strictly between 0 and 1."""
+    rateK: float | None = None  # noqa: N815 - name the gateway expects
+
+
+class QuotaInfo(BaseModel):
+    """Approved token quota of a course; None means no limit."""
+    student_limit: int | None = None
+    course_limit: int | None = None
+
+
 class ValidateResponse(BaseModel):
     valid: bool
     user_id: str | None = None
@@ -57,6 +69,9 @@ class ValidateResponse(BaseModel):
     user: UserInfo | None = None
     application: ApplicationInfo | None = None
     course: CourseInfo | None = None
+    # For course tokens only.
+    policy: PolicyInfo | None = None
+    quota: QuotaInfo | None = None
 
 
 class CurrentUserResponse(BaseModel):
@@ -68,6 +83,8 @@ class CurrentUserResponse(BaseModel):
     token_type: str
     application: ApplicationInfo | None = None
     course: CourseInfo | None = None
+    policy: PolicyInfo | None = None
+    quota: QuotaInfo | None = None
 
 
 MAX_TOKEN_LENGTH = 256
@@ -303,6 +320,18 @@ def course_info(token: Token) -> CourseInfo | None:
     )
 
 
+def policy_info(token: Token) -> PolicyInfo | None:
+    if token.course is None:
+        return None
+    return PolicyInfo(rateK=token.course.rate_k)
+
+
+def quota_info(token: Token) -> QuotaInfo | None:
+    if token.course is None:
+        return None
+    return QuotaInfo(student_limit=token.course.student_limit, course_limit=token.course.course_limit)
+
+
 def token_email(token: Token) -> str | None:
     """The flat email: the owner's, or the address a course token was
     mailed to. Application tokens authenticate an application, not a person."""
@@ -342,6 +371,8 @@ def validation_response(token: Token) -> ValidateResponse:
         user=user_info(token.reported_user),
         application=application_info(token),
         course=course_info(token),
+        policy=policy_info(token),
+        quota=quota_info(token),
     )
 
 
@@ -376,4 +407,6 @@ def current_user_response(token: Token) -> CurrentUserResponse:
         token_type=token_type(token),
         application=application_info(token),
         course=course_info(token),
+        policy=policy_info(token),
+        quota=quota_info(token),
     )
