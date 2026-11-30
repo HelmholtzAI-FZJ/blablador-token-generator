@@ -56,7 +56,12 @@ Lists every token, newest first, 100 per page, with its owner. Administrators
 can revoke or delete any token, and **Delete Revoked** removes all revoked
 tokens at once.
 
-**Search** finds the owner of a token value someone reports (for example one
+**Search** matches, case-insensitively, part of the token name, the
+application name, or the name or email of the owner (or, for an application
+token, its creator), so all tokens of one user or one application can be
+listed at once. It shows at most the newest 100 matches.
+
+It also finds the owner of a token value someone reports (for example one
 found in a public repository): paste the value; it is hashed and compared,
 sent in the request body and never logged. Then revoke it and inform the
 owner.

@@ -21,8 +21,8 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, text
-from sqlalchemy.orm import joinedload
+from sqlalchemy import func, or_, select, text
+from sqlalchemy.orm import aliased, joinedload
 from app import __version__
 from app.config import get_config
 from app.database import init_db, close_db, get_db, lock_user_for_update
@@ -406,8 +406,12 @@ def form_csrf_valid(request: Request, submitted: str) -> bool:
     return bool(cookie_token) and secure_equals(submitted, cookie_token)
 
 
+ADMIN_TOKEN_PAGE_SIZE = 100
+
+
 async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, tokens: list[Token],
-                              searched: bool, page: int = 1, has_next: bool = False):
+                              searched: bool, page: int = 1, has_next: bool = False,
+                              truncated: bool = False):
     orphaned = (await db.execute(orphaned_query())).scalars().all()
     return templates.TemplateResponse(request, "admin.html", {
         "app_name": config.app.name,
@@ -417,6 +421,7 @@ async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, t
         "searched": searched,
         "page": page,
         "has_next": has_next,
+        "truncated": truncated,
         "csrf_token": request.state.csrf_token,
         "login_name": config.login.name,
         "local_enabled": config.local.enabled,
@@ -431,7 +436,7 @@ async def admin_tokens(
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    page_size = 100
+    page_size = ADMIN_TOKEN_PAGE_SIZE
     result = await db.execute(
         select(Token)
         .options(joinedload(Token.user), joinedload(Token.application), joinedload(Token.created_by))
@@ -458,14 +463,31 @@ async def admin_token_search(
     # proxy logs and browser history.
     if not form_csrf_valid(request, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
+    query = token.strip()
+    term = query.lower()
+    owner, creator = aliased(User), aliased(User)
     result = await db.execute(
         select(Token)
+        .outerjoin(owner, Token.user_id == owner.id)
+        .outerjoin(creator, Token.created_by_id == creator.id)
+        .outerjoin(Application, Token.application_id == Application.id)
         .options(joinedload(Token.user), joinedload(Token.application), joinedload(Token.created_by))
-        .where(Token.token_hash == hash_token(token.strip()))
+        .where(or_(
+            Token.token_hash == hash_token(query),
+            func.lower(Token.name).contains(term, autoescape=True),
+            func.lower(Application.name).contains(term, autoescape=True),
+            func.lower(owner.name).contains(term, autoescape=True),
+            func.lower(owner.email).contains(term, autoescape=True),
+            func.lower(creator.name).contains(term, autoescape=True),
+            func.lower(creator.email).contains(term, autoescape=True),
+        ))
+        .order_by(Token.created_at.desc(), Token.id)
+        .limit(ADMIN_TOKEN_PAGE_SIZE + 1)
     )
-    found = result.scalar_one_or_none()
-    _audit.info("admin=%s action=search_token found=%s", admin.id, found is not None)
-    return await render_admin_tokens(request, admin, db, [found] if found else [], searched=True)
+    found = list(result.unique().scalars().all())
+    _audit.info("admin=%s action=search_token matches=%d", admin.id, len(found))
+    return await render_admin_tokens(request, admin, db, found[:ADMIN_TOKEN_PAGE_SIZE], searched=True,
+                                     truncated=len(found) > ADMIN_TOKEN_PAGE_SIZE)
 
 
 @app.post("/logout")

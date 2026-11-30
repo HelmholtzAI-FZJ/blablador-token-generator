@@ -140,7 +140,7 @@
                 <div style="margin-bottom: 1rem; display: flex; gap: 0.5rem; align-items: center;">
                     <form method="post" action="/admin/tokens/search" style="flex: 1; display: flex; gap: 0.5rem;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <input type="text" name="token" placeholder="Paste token to search..." autocomplete="off" spellcheck="false" required style="flex: 1; padding: 0.5rem; border: 1px solid #ddd; border-radius: 4px;">
+                        <input type="text" name="token" placeholder="Search by token, token name, application, user or email" maxlength="256" aria-label="Search tokens" autocomplete="off" spellcheck="false" required style="flex: 1; padding: 0.5rem; border: 1px solid #ddd; border-radius: 4px;">
                         <button type="submit" class="btn">Search</button>
                         {% if searched %}
                         <a href="/admin/tokens" class="btn" style="background: #95a5a6;">Clear</a>
@@ -149,7 +149,7 @@
                     <button class="btn btn-danger" data-action="delete-revoked"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> Delete Revoked</button>
                 </div>
                 {% if searched %}
-                <p style="margin-bottom: 1rem; color: #666;">Showing result for token search</p>
+                <p style="margin-bottom: 1rem; color: #666;">Showing {{ tokens_with_users|length }} matching token{{ "" if tokens_with_users|length == 1 else "s" }}{% if truncated %} (only the newest {{ tokens_with_users|length }}; refine the search){% endif %}</p>
                 {% endif %}
                 {% if tokens_with_users %}
                 <table>
@@ -195,7 +195,7 @@
                     </tbody>
                 </table>
                 {% else %}
-                <p class="empty">{% if searched %}No token matches.{% elif page > 1 %}No tokens on this page.{% else %}No tokens in the system.{% endif %}</p>
+                <p class="empty">{% if searched %}No tokens match.{% elif page > 1 %}No tokens on this page.{% else %}No tokens in the system.{% endif %}</p>
                 {% endif %}
                 {% if not searched and (page > 1 or has_next) %}
                 <div class="pagination">

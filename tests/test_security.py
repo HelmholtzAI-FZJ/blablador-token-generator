@@ -844,6 +844,47 @@ class TestAdminTokenSearch:
             page = client.get("/admin/tokens")
             assert 'method="post" action="/admin/tokens/search"' in page.text
 
+    def test_search_by_name_application_user_and_email(self):
+        from app import database
+        from app.auth import create_session_token
+        from app.models import Application, User
+
+        async def seed():
+            async with database.async_session_maker() as db:
+                admin = User(email="find-admin@example.com", name="A",
+                             unity_id="find-admin", is_admin=True)
+                alice = User(email="Alice.Wonder@example.org", name="Alice Wonder",
+                             unity_id="find-alice")
+                bob = User(email="bob@example.net", name="Bob Builder", unity_id="find-bob")
+                app_row = Application(name="Nightly_Crawler")
+                db.add_all([admin, alice, bob, app_row])
+                await db.flush()
+                db.add_all([
+                    Token(user_id=alice.id, token_hash=hash_token(generate_token()), name="alice-one"),
+                    Token(user_id=alice.id, token_hash=hash_token(generate_token()), name="alice-two"),
+                    Token(user_id=bob.id, token_hash=hash_token(generate_token()), name="bob-laptop"),
+                    Token(application_id=app_row.id, created_by_id=bob.id,
+                          token_hash=hash_token(generate_token()), name="crawler-key"),
+                ])
+                await db.commit()
+                return create_session_token(admin)
+
+        def names(client, query):
+            r = client.post("/admin/tokens/search", data={"token": query, "csrf_token": "c"})
+            assert r.status_code == 200
+            return {n for n in ("alice-one", "alice-two", "bob-laptop", "crawler-key") if n in r.text}
+
+        with TestClient(app) as client:
+            client.cookies.set("access_token", client.portal.call(seed))
+            client.cookies.set("csrf_token", "c")
+            assert names(client, "alice.wonder@EXAMPLE") == {"alice-one", "alice-two"}
+            assert names(client, "Alice Wonder") == {"alice-one", "alice-two"}
+            assert names(client, "nightly_crawler") == {"crawler-key"}
+            assert names(client, "bob builder") == {"bob-laptop", "crawler-key"}
+            assert names(client, "laptop") == {"bob-laptop"}
+            assert names(client, "_") == {"crawler-key"}
+            assert names(client, "nothing-like-this") == set()
+
 
 class TestAuditLogging:
     """Audit events must actually be written somewhere."""
