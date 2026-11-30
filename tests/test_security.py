@@ -885,6 +885,40 @@ class TestAdminTokenSearch:
             assert names(client, "_") == {"crawler-key"}
             assert names(client, "nothing-like-this") == set()
 
+    def test_search_results_are_paged(self):
+        from app import database
+        from app.auth import create_session_token
+        from app.models import User
+
+        async def seed():
+            async with database.async_session_maker() as db:
+                admin = User(email="page-admin@example.com", name="A",
+                             unity_id="page-admin", is_admin=True)
+                db.add(admin)
+                await db.flush()
+                db.add_all(Token(user_id=admin.id, token_hash=hash_token(generate_token()),
+                                 name=f"pagedtok-{i:03d}") for i in range(120))
+                await db.commit()
+                return create_session_token(admin)
+
+        def page(client, number):
+            r = client.post("/admin/tokens/search",
+                            data={"token": "pagedtok", "csrf_token": "c", "page": number})
+            assert r.status_code == 200
+            return r.text.count("<td>pagedtok-"), r.text
+
+        with TestClient(app) as client:
+            client.cookies.set("access_token", client.portal.call(seed))
+            client.cookies.set("csrf_token", "c")
+            count, first = page(client, 1)
+            assert count == 50 and 'name="page" value="0"' not in first
+            assert 'name="page" value="2"' in first and 'name="token" value="pagedtok"' in first
+            count, second = page(client, 2)
+            assert count == 50 and 'name="page" value="1"' in second and 'name="page" value="3"' in second
+            count, third = page(client, 3)
+            assert count == 20 and 'name="page" value="4"' not in third
+            assert page(client, 4)[0] == 0
+
 
 class TestAuditLogging:
     """Audit events must actually be written somewhere."""

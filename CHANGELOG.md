@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - The admin token search also matches the token name, application name, and
-  the user's name and email, listing up to the newest 100 matching tokens.
+  the user's name and email, showing matches newest first, 50 per page.
 
 ## [1.4.0] - 2026-11-30
 

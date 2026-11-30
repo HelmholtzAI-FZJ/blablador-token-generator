@@ -59,7 +59,7 @@ tokens at once.
 **Search** matches, case-insensitively, part of the token name, the
 application name, or the name or email of the owner (or, for an application
 token, its creator), so all tokens of one user or one application can be
-listed at once. It shows at most the newest 100 matches.
+listed at once. Matches are shown newest first, 50 per page.
 
 It also finds the owner of a token value someone reports (for example one
 found in a public repository): paste the value; it is hashed and compared,

@@ -407,11 +407,12 @@ def form_csrf_valid(request: Request, submitted: str) -> bool:
 
 
 ADMIN_TOKEN_PAGE_SIZE = 100
+ADMIN_TOKEN_SEARCH_PAGE_SIZE = 50
 
 
 async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, tokens: list[Token],
                               searched: bool, page: int = 1, has_next: bool = False,
-                              truncated: bool = False):
+                              search_query: str = ""):
     orphaned = (await db.execute(orphaned_query())).scalars().all()
     return templates.TemplateResponse(request, "admin.html", {
         "app_name": config.app.name,
@@ -421,7 +422,7 @@ async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, t
         "searched": searched,
         "page": page,
         "has_next": has_next,
-        "truncated": truncated,
+        "search_query": search_query,
         "csrf_token": request.state.csrf_token,
         "login_name": config.login.name,
         "local_enabled": config.local.enabled,
@@ -456,6 +457,7 @@ async def admin_token_search(
     request: Request,
     token: str = Form(..., max_length=256),
     csrf_token: str = Form(..., max_length=256),
+    page: int = Form(1, ge=1, le=1000000),
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
@@ -482,12 +484,18 @@ async def admin_token_search(
             func.lower(creator.email).contains(term, autoescape=True),
         ))
         .order_by(Token.created_at.desc(), Token.id)
-        .limit(ADMIN_TOKEN_PAGE_SIZE + 1)
+        .offset((page - 1) * ADMIN_TOKEN_SEARCH_PAGE_SIZE)
+        .limit(ADMIN_TOKEN_SEARCH_PAGE_SIZE + 1)
     )
     found = list(result.unique().scalars().all())
-    _audit.info("admin=%s action=search_token matches=%d", admin.id, len(found))
-    return await render_admin_tokens(request, admin, db, found[:ADMIN_TOKEN_PAGE_SIZE], searched=True,
-                                     truncated=len(found) > ADMIN_TOKEN_PAGE_SIZE)
+    has_next = len(found) > ADMIN_TOKEN_SEARCH_PAGE_SIZE
+    found = found[:ADMIN_TOKEN_SEARCH_PAGE_SIZE]
+    _audit.info("admin=%s action=search_token page=%d matches=%d", admin.id, page, len(found))
+    # The query is echoed only to page through many matches, never for a
+    # single exact token-value hit.
+    paged = page > 1 or has_next
+    return await render_admin_tokens(request, admin, db, found, searched=True, page=page,
+                                     has_next=has_next, search_query=query if paged else "")
 
 
 @app.post("/logout")
