@@ -26,15 +26,19 @@ async def enforce_account_login_limit(email: str) -> None:
     from app.rate_limit import limiter
 
     key = hash_token('local-login:' + normalize_email(email))
-    budget = parse(get_config().rate_limits.local_login_account)
-    try:
-        allowed = await run_storage(FixedWindowRateLimiter(limiter._storage).hit,
-                                    budget, 'local-account', key)
-    except Exception as exc:
-        logger.error('action=login_storage_failed error_type=%s', type(exc).__name__)
-        raise HTTPException(status_code=503, detail='Login temporarily unavailable') from None
-    if not allowed:
-        raise HTTPException(status_code=429, detail='Too many login attempts', headers={'Retry-After': str(budget.get_expiry())})
+    limits = get_config().rate_limits
+    counter = FixedWindowRateLimiter(limiter._storage)
+    for namespace, value in (('local-account', limits.local_login_account),
+                             ('local-account-sustained', limits.local_login_account_sustained)):
+        budget = parse(value)
+        try:
+            allowed = await run_storage(counter.hit, budget, namespace, key)
+        except Exception as exc:
+            logger.error('action=login_storage_failed error_type=%s', type(exc).__name__)
+            raise HTTPException(status_code=503, detail='Login temporarily unavailable') from None
+        if not allowed:
+            raise HTTPException(status_code=429, detail='Too many login attempts',
+                                headers={'Retry-After': str(budget.get_expiry())})
 
 
 class AdmissionMiddleware:

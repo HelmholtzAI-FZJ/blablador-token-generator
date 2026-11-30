@@ -147,7 +147,7 @@ they answer `401`.
 | `POST /tokens/{id}/rotate` | optional `expires_in_days` or `expires_at` | A new value (`token`); the old value stops working. Keeps the expiry unless given |
 | `DELETE /tokens/{id}` | | Revokes the token |
 | `DELETE /tokens/{id}/permanent` | | Deletes the token |
-| `POST /tokens/revoke-all` | | Revokes all your personal tokens and ends all your sessions; returns `tokens_revoked` |
+| `POST /tokens/revoke-all` | `?include_applications=true` (optional) | Revokes all your personal tokens and ends all your sessions; with `include_applications`, also every token of your applications (shared with their other members). Returns `tokens_revoked` and `application_tokens_active` (application tokens still working) |
 | `POST /account/delete` | | Deletes your account and its tokens; it cannot sign in again until an administrator restores it |
 | `POST /logout` | | Ends the session (`503` if the revocation could not be stored) |
 
@@ -190,7 +190,7 @@ when the last owner's account is deleted.
 | `GET /applications/{id}/members` | | People: `id`, `email`, `role`, `you` |
 | `POST /applications/{id}/members` | `{"email": "...", "role": "member"}` | Owners: adds an address, or changes the role of one already added |
 | `PATCH /applications/{id}/members/{member_id}` | `{"role": "owner"}` | Owners: changes a role |
-| `DELETE /applications/{id}/members/{member_id}` | | Owners remove anyone; anyone may remove themselves (leave). `orphaned` tells whether the last owner left |
+| `DELETE /applications/{id}/members/{member_id}` | `?revoke_tokens=true` (optional) | Owners remove anyone; anyone may remove themselves (leave). With `revoke_tokens`, also revokes the application tokens that person created or last rotated, whose values they may still hold. Returns `orphaned` (whether the last owner left) and `tokens_revoked` |
 
 Non-members get `404`; members attempting an owner's action get `403`.
 
@@ -277,7 +277,7 @@ usually controls a whole /64. All values are
 | Any request except token validation (admission) | 240/minute | client address |
 | Pages, sign-in redirect | 120/minute | client address |
 | OAuth callback | 60/minute | client address |
-| Local password sign-in | 10/minute, and 5/minute per account | client address / account |
+| Local password sign-in | 10/minute, and 5/minute and 30/hour per account | client address / account |
 | Token reads | 60/minute | user |
 | Token changes | 30/minute | user |
 | Logout | 30/minute | user |

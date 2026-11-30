@@ -97,6 +97,7 @@ rate_limits:
   storage_timeout_seconds: 0.5
   preauth: "240/minute"
   local_login_account: "5/minute"
+  local_login_account_sustained: "30/hour"
   # Unauthenticated endpoints, per client IP. Many users may share one
   # address (campus NAT, VPN, a course), so keep these generous.
   pages: "120/minute"

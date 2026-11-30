@@ -50,7 +50,7 @@ links to the details.
       two-factor authentication in the organisation.
 - [ ] Review the container risk assessments in
       [`security_audit/container-risk-exceptions.json`](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/blob/main/security_audit/container-risk-exceptions.json)
-      before they expire (2026-11-10); CI fails afterwards by design.
+      before they expire (2026-12-11); CI fails afterwards by design.
 
 ## 4. Network and TLS
 

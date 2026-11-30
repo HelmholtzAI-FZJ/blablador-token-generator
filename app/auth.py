@@ -235,6 +235,13 @@ async def is_jwt_revoked(payload: dict, db: AsyncSession) -> bool:
     return result.scalar_one_or_none() is not None
 
 
+class AccountDisabled(HTTPException):
+    """The account was deleted; the client's session cookie is cleared."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=403, detail="Account has been disabled")
+
+
 async def get_current_user(
     request: Request,
     db: AsyncSession = Depends(get_db)
@@ -266,7 +273,7 @@ async def get_current_user(
         raise HTTPException(status_code=302, detail="User not found")
 
     if await is_user_deleted(db, user):
-        raise HTTPException(status_code=403, detail="Account has been disabled")
+        raise AccountDisabled()
 
     if payload.get("sep") != user.session_epoch:
         raise HTTPException(status_code=302, detail="Session expired")
@@ -274,11 +281,15 @@ async def get_current_user(
     return user
 
 
+def session_lifetime_seconds(user: User) -> int:
+    hours = config.app.admin_jwt_expiration_hours if user.is_admin else config.app.jwt_expiration_hours
+    return hours * 3600
+
+
 def create_session_token(user: User) -> str:
-    lifetime = config.app.admin_jwt_expiration_hours if user.is_admin else config.app.jwt_expiration_hours
     return create_access_token(
         data={"sub": user.id, "sep": user.session_epoch},
-        expires_delta=timedelta(hours=lifetime),
+        expires_delta=timedelta(seconds=session_lifetime_seconds(user)),
     )
 
 

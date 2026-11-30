@@ -240,6 +240,7 @@ config:
     token_validation_exempt: []
     preauth: 240/minute
     local_login_account: 5/minute
+    local_login_account_sustained: 30/hour
     storage_timeout_seconds: 0.5
   admin:
     admin_subjects: []
