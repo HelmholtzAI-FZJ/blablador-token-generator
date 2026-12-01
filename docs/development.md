@@ -125,11 +125,10 @@ The version in `pyproject.toml`, `app/__init__.py`, the chart's `version` and
 check it.
 
 One-time setup: create a fine-grained personal access token with contents and
-pull requests write, store it as the `RELEASE_PLEASE_TOKEN` secret, and let it
-create `v*` tags if a tag ruleset restricts who may. Without the token the
-workflow falls back to `GITHUB_TOKEN`: GitHub then asks a maintainer to approve
-the release pull request's runs, and the tag is started with
-`gh workflow run release.yml --ref vX.Y.Z` instead of by the tag push.
+pull requests write and store it as the `RELEASE_PLEASE_TOKEN` secret. Without
+the token the workflow falls back to `GITHUB_TOKEN`: GitHub then asks a
+maintainer to approve the release pull request's runs, and the tag is started
+with `gh workflow run release.yml --ref vX.Y.Z` instead of by the tag push.
 
 To publish a tag again, dispatch the workflow on it:
 
@@ -150,12 +149,16 @@ the chart to `oci://registry.jsc.fz-juelich.de/kaas/rke2-clusters/blablador/char
 and completes the GitHub release with the changelog section, the image digests,
 the scan results and the command to verify an image's attestation. Publishing
 needs the secrets `JSC_REGISTRY_USER` and `JSC_REGISTRY_TOKEN` (a GitLab deploy
-token with `read_registry` and `write_registry`) in the `release` environment.
+token with `read_registry` and `write_registry`) in the `release` environment;
+it has no required reviewers, so a merged release pull request publishes
+without further approval.
 
-Protect the release path in the repository settings: require reviewers for
-the `release` environment and keep the registry secrets there, protect
-`main` (pull requests with passing CI), and restrict who may create `v*`
-tags (tag ruleset) - release-please's token must be one of them.
+The repository rulesets protect the release path. `main` takes changes only
+through a pull request with a conventional title, merged by squash (so the
+history stays linear) after `lint`, `test`, `chart`, `docs`, `image`,
+`datastore-images (postgresql)`, `datastore-images (redis)` and `conventional`
+passed; the branch cannot be force-pushed or deleted. The `release tags`
+ruleset stops a published `v*` tag from being moved or deleted.
 
 ## Documentation
 
