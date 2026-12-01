@@ -6,10 +6,15 @@ name: Release
 # is scanned and gated, and a separate job (environment "release") pushes
 # the same bytes. Scanners run only where no publishing credential exists.
 # Runners are pinned, so the publishing path does not change with ubuntu-latest.
+#
+# Started by auto-tag.yml when a `release: X.Y.Z` pull request is merged. It
+# can also be dispatched on an existing tag (gh workflow run release.yml
+# --ref v1.5.0); the verify job applies the same checks to both.
 
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
   contents: read

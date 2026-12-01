@@ -277,6 +277,7 @@ token_generator/
 ├── tests/               # pytest suite
 ├── docs/, mkdocs.yml    # Documentation website (GitHub Pages)
 ├── helm/                # Helm chart, hardened datastore images, chart tests
+├── scripts/             # prepare_release.py: version bump and release PR
 ├── security_audit/      # October 2026 audit record
 ├── config.yaml          # Local configuration (NOT in git)
 ├── config.yaml.example  # Configuration template
@@ -341,6 +342,8 @@ See `tests/conftest.py` for available fixtures.
 
 ### Releasing
 
-Update `CHANGELOG.md` and the version (`pyproject.toml`, `app/__init__.py`,
-chart `appVersion`), merge, then push a `vX.Y.Z` tag; the release workflow
-builds, scans and publishes the images and the chart.
+Describe the change under `## [Unreleased]` in `CHANGELOG.md`, then run
+`uv run python scripts/prepare_release.py X.Y.Z`. It bumps `pyproject.toml`,
+`app/__init__.py`, the chart and `uv.lock`, and opens the `release: X.Y.Z` pull
+request; merging it makes `auto-tag.yml` tag the commit and start the release
+workflow that builds, scans and publishes the images and the chart.

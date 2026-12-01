@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Releases are prepared with `scripts/prepare_release.py`, which bumps the
+  version in `pyproject.toml`, `app/__init__.py`, the chart and `uv.lock`,
+  rewrites the top changelog section and opens the release pull request. The
+  `Tag release` workflow then tags the merge commit and starts the publish
+  workflow at that tag.
+
 ## [1.5.0] - 2026-11-30
 
 ### Added

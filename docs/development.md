@@ -96,11 +96,31 @@ with an outdated Trivy.
 
 ## Releases
 
-1. Update `CHANGELOG.md` and the version in `pyproject.toml`,
-   `app/__init__.py` and the chart's `version` and `appVersion` (all equal; a
-   test and the release workflow check them).
-2. Merge to `main` and wait for CI on `main` to pass, then tag:
-   `git tag -s v1.0.0 -m "v1.0.0" && git push origin v1.0.0`.
+The version in `pyproject.toml`, `app/__init__.py`, the chart's `version` and
+`appVersion`, and `uv.lock` are always equal; a test and the release workflow
+check it.
+
+1. Describe the release under `## [Unreleased]` in `CHANGELOG.md`.
+2. Prepare it:
+
+   ```bash
+   uv run python scripts/prepare_release.py 1.6.0
+   ```
+
+   The script renames the changelog section to `## [1.6.0] - <date>`, bumps the
+   versions, refreshes `uv.lock`, commits on `release/v1.6.0` and opens the pull
+   request titled `release: 1.6.0`.
+3. Merge once CI passes. The `Tag release` workflow then tags the merge commit
+   and starts this workflow at the tag (a tag pushed with a workflow's
+   `GITHUB_TOKEN` does not start a run by itself, so it dispatches it).
+
+To retry a publish, or when a tag was pushed by hand, dispatch the workflow on
+the tag:
+
+```bash
+git tag -a v1.6.0 -m v1.6.0 && git push origin v1.6.0
+gh workflow run release.yml --ref v1.6.0
+```
 
 The release workflow refuses tags on commits that are not on `main` or whose
 CI has not passed, and versions that are already published. It then builds

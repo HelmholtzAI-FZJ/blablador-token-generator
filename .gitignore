@@ -16,6 +16,7 @@ cookies.txt
 !.env.example
 values-production*.yaml
 values-secrets*.yaml
+/.deploy/
 *.key
 *.pem
 *.p12
