@@ -22,6 +22,7 @@ from app.config import get_config
 from app.cookies import SESSION_COOKIE
 from app.database import get_db
 from app.models import User, RevokedJWT
+from app.roles import is_administrator
 from app.timeutil import utcnow
 from app.tombstones import is_subject_deleted, is_user_deleted
 from app.validation import has_unsafe_characters, without_unsafe_characters
@@ -281,15 +282,18 @@ async def get_current_user(
     return user
 
 
-def session_lifetime_seconds(user: User) -> int:
-    hours = config.app.admin_jwt_expiration_hours if user.is_admin else config.app.jwt_expiration_hours
+def session_lifetime_seconds(user: User, admin: bool | None = None) -> int:
+    """admin: whether the user may administer (see app.roles); defaults to
+    the built-in flag."""
+    admin = user.is_admin if admin is None else admin
+    hours = config.app.admin_jwt_expiration_hours if admin else config.app.jwt_expiration_hours
     return hours * 3600
 
 
-def create_session_token(user: User) -> str:
+def create_session_token(user: User, admin: bool | None = None) -> str:
     return create_access_token(
         data={"sub": user.id, "sep": user.session_epoch},
-        expires_delta=timedelta(seconds=session_lifetime_seconds(user)),
+        expires_delta=timedelta(seconds=session_lifetime_seconds(user, admin)),
     )
 
 
@@ -309,9 +313,10 @@ async def invalidate_sessions(user: User, db: AsyncSession) -> None:
 
 
 async def get_current_admin(
-    user: User = Depends(get_current_user)
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> User:
-    if not user.is_admin:
+    if not await is_administrator(db, user):
         _audit.warning("user=%s action=admin_access_denied", user.id)
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return user

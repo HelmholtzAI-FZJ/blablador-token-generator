@@ -187,6 +187,15 @@ Page sizes in the admin panel.
 | `token_page_size` | `100` | Tokens per page in the **Tokens** tab, 10–500. |
 | `token_search_page_size` | `50` | Matches per page in the token search, 10–500. |
 
+## `roles`
+
+Roles administrators define on the admin panel's **Roles** tab, beyond the
+built-in `admin` and `teacher`.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `max_roles` | `50` | How many roles may be defined, 1–1000. |
+
 ## `smtp`
 
 Outgoing mail. The service emails the administrators (accounts with the admin

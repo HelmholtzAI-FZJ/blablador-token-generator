@@ -172,6 +172,12 @@ class AdminPanelConfig(SecurityConfigModel):
     token_search_page_size: int = Field(50, ge=10, le=500)
 
 
+class RolesConfig(SecurityConfigModel):
+    """Roles administrators define in the admin panel, beyond the built-in
+    admin and teacher."""
+    max_roles: int = Field(50, ge=1, le=1000)
+
+
 class SmtpConfig(SecurityConfigModel):
     """Outgoing mail, used to tell admins about applications without owners."""
     enabled: bool = False
@@ -338,6 +344,7 @@ class Config(SecurityConfigModel):
     rate_limits: RateLimitConfig = RateLimitConfig()
     admin: AdminConfig = AdminConfig()
     admin_panel: AdminPanelConfig = AdminPanelConfig()
+    roles: RolesConfig = RolesConfig()
     smtp: SmtpConfig = SmtpConfig()
     notifications: NotificationsConfig = NotificationsConfig()
     courses: CourseConfig = CourseConfig()

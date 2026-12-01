@@ -9,6 +9,7 @@ import logging as _logging
 from app.database import get_db
 from app.config import get_config
 from app.models import Course, Token, User
+from app.roles import BUILTIN_ADMIN, BUILTIN_TEACHER
 from app.tombstones import is_user_deleted
 from app.auth import COURSE_TOKEN_MARKER, hash_token
 from app.rate_limit import limiter, RATE_LIMITS, is_token_validation_exempt
@@ -26,6 +27,11 @@ class UserInfo(BaseModel):
     # Created by a mailed course invitation: known only by a mailbox, not
     # by the identity provider.
     course_user: bool = False
+    # Every role held, built-in (admin, teacher) first, then defined ones.
+    roles: list[str] = []
+    # Permissions from a built-in or defined role.
+    can_administer: bool = False
+    can_teach: bool = False
 
 
 class ApplicationInfo(BaseModel):
@@ -200,7 +206,8 @@ async def authenticate_api_token(
 
     result = await db.execute(
         select(Token)
-        .options(joinedload(Token.user), joinedload(Token.application), joinedload(Token.created_by),
+        .options(joinedload(Token.user).selectinload(User.roles), joinedload(Token.application),
+                 joinedload(Token.created_by).selectinload(User.roles),
                  joinedload(Token.course), joinedload(Token.course_invitation))
         .where(
             Token.token_hash == token_hash,
@@ -297,7 +304,12 @@ async def count_course_token_use(token_id: str, token_hash: str, now: datetime, 
 def user_info(user: User | None) -> UserInfo | None:
     if user is None:
         return None
-    return UserInfo(id=user.id, email=user.email, name=user.name, course_user=bool(user.is_course_user))
+    builtin = [name for name, held in ((BUILTIN_ADMIN, user.is_admin), (BUILTIN_TEACHER, user.is_teacher)) if held]
+    return UserInfo(id=user.id, email=user.email, name=user.name, course_user=bool(user.is_course_user),
+                    roles=builtin + sorted(role.name for role in user.roles),
+                    can_administer=bool(user.is_admin) or any(role.grants_admin for role in user.roles),
+                    can_teach=not user.is_course_user and (
+                        bool(user.is_teacher) or any(role.grants_teaching for role in user.roles)))
 
 
 def application_info(token: Token) -> ApplicationInfo | None:

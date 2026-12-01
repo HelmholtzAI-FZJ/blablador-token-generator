@@ -248,6 +248,8 @@ config:
   admin_panel:
     token_page_size: 100
     token_search_page_size: 50
+  roles:
+    max_roles: 50
   smtp:
     enabled: false
     host: ''

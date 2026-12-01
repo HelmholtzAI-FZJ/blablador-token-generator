@@ -37,7 +37,9 @@ case-insensitive; no request body is needed and no CSRF token is involved.
       "expires_at": "2027-01-14T21:25:02.399003+00:00",
       "error": null,
       "token_type": "application",
-      "user": {"id": "0b9a2c1e-5f8d-4c55-9a4e-2c8f0f5b7e11", "email": "a.user@example.org", "name": "A. User"},
+      "user": {"id": "0b9a2c1e-5f8d-4c55-9a4e-2c8f0f5b7e11", "email": "a.user@example.org", "name": "A. User",
+               "course_user": false, "roles": ["teacher", "operator"],
+               "can_administer": false, "can_teach": true},
       "application": {"id": "7d4e0a52-2b1f-4f3a-8c61-0e9d3b6a2f40", "name": "Nightly evaluation"}
     }
     ```
@@ -50,7 +52,12 @@ case-insensitive; no request body is needed and no CSRF token is involved.
     `token_type` is `personal`, `application` or `course`; `user` is the
     token's owner (for an application token, the member who created it, or
     `null` with `user_id` once their account is deleted) and `application` is
-    `null` for personal tokens.
+    `null` for personal tokens. `user.roles` lists every role the user holds:
+    the built-in `admin` and `teacher` first, then roles defined in the admin
+    panel, by name (empty when none). `user.can_administer` and
+    `user.can_teach` say whether any of those roles lets the user administer
+    or run courses; check these rather than role names, since a defined role
+    can grant either.
 
     A course token (`blablador-course-…`) adds `course` with its `id`,
     `name`, `starts_at`, `ends_at` and `student_id`. A token mailed to an
@@ -134,7 +141,7 @@ Authorization: Bearer blablador-6f1c…
 ```
 
 Returns `email` (at the top level, as in the validation response; `null`
-for application tokens), `user` (`id`, `email`, `name`, `course_user`),
+for application tokens), `user` (`id`, `email`, `name`, `course_user`, `roles`, `can_administer`, `can_teach`),
 `token_type`, `application` and `course`, as in the validation response, or `401` for a missing, revoked or expired token.
 
 ## Token management
@@ -253,12 +260,17 @@ Administrator session plus `X-CSRF-Token`, as above. Lists are paged with
 | `GET /api/admin/courses/{id}/seats` | | Everyone with a seat in a course, as teachers see it |
 | `GET /api/admin/courses/{id}/invitations` | | A course's invitations as teachers see them, plus `link` for unused ones when `courses.admin_can_view_invitation_links` is on (testing) |
 | `DELETE /api/admin/courses/{id}` | | Deletes any course, running or not, with its tokens, students and invitations |
-| `GET /api/admin/users` | | Optional `q` matches part of the email, name or OAuth subject, ignoring case. Accounts: `id`, `email`, `name`, `is_admin`, `is_teacher`, `teacher_requested_at` (when the user asked for the teacher role; cleared when it is granted or declined), `is_course_user` (created by a course invitation; cannot sign in, and cannot be given a password, admin or teacher role), `created_at`, `unity_id` (OAuth subject), `has_password` |
+| `GET /api/admin/users` | | Optional `q` matches part of the email, name or OAuth subject, ignoring case. Accounts: `id`, `email`, `name`, `is_admin`, `is_teacher` (the built-in roles), `teacher_requested_at` (when the user asked for the teacher role; cleared when it is granted or declined), `roles` (every role held, built-in first), `can_administer` and `can_teach` (from a built-in or defined role), `is_course_user` (created by a course invitation; cannot sign in, and cannot be given a password or a role), `created_at`, `unity_id` (OAuth subject), `has_password` |
 | `POST /api/admin/users` | `{"email", "name", "password", "is_admin"}` | Creates a **local** password account |
 | `PATCH /api/admin/users/{id}` | any of `name`, `password` (local accounts only), `is_admin`, `is_teacher`, `teacher_requested` (only `false`) | Updates the account; a password or admin role change ends its sessions; removing `is_teacher` closes the teacher's active courses. `teacher_requested: false` declines an open teacher-role request without mailing the user; setting `is_teacher: true` grants the role and mails the user |
+| `PUT /api/admin/users/{id}/roles` | `{"roles": ["admin", "operator", ...]}` | Replaces every role the account holds, built-in and defined; same effects as `PATCH` on a change of administration or teaching |
+| `GET /api/admin/roles` | | The built-in roles (`admin`, `teacher`; `id` is the name), then the defined ones: `id`, `name`, `description`, `grants_admin`, `grants_teaching`, `builtin`, `user_count`, `created_at` |
+| `POST /api/admin/roles` | `{"name", "description", "grants_admin", "grants_teaching"}` | Defines a role; names are lowercase slugs, at most `roles.max_roles` roles |
+| `PATCH /api/admin/roles/{id}` | any of `name`, `description`, `grants_admin`, `grants_teaching` | Changes a defined role; applies to everyone holding it |
+| `DELETE /api/admin/roles/{id}` | | Deletes a defined role and takes it from everyone holding it |
 | `DELETE /api/admin/users/{id}` | | Deletes the account and its tokens and blocks it from signing in again |
 | `POST /api/admin/users/{id}/revoke-credentials` | | Revokes all of the account's tokens and ends its sessions |
-| `POST /api/admin/users/restore-oauth` | `{"subject": "<exact OAuth subject>"}` | Lets a deleted OAuth account sign in again (as a new, empty account) |
+| `POST /api/admin/users/restore-oauth` | `{"email": "<email when deleted>"}` or `{"subject": "<exact OAuth subject>"}` | Lets deleted OAuth accounts sign in again (as new, empty accounts). By email it lifts every deleted OAuth account that had the address and answers 404 if none did; `deletions_lifted` gives the number |
 
 The last remaining administrator cannot be demoted or deleted. New and reset
 passwords need at least 15 characters, at most 72 bytes, and must not be on

@@ -33,6 +33,7 @@ from app.error_safety import ErrorSafetyMiddleware
 from app.access_log import AccessLogMiddleware
 from app.clients import loggable_address
 from app.models import Application, User, Token
+from app.roles import can_teach, is_administrator, role_names
 from app.tombstones import identity_reference, record_deletion
 from app.memberships import (
     application_query_for, claim_invitations, notify_orphaned, orphan_applications_left_by, orphaned_query,
@@ -43,7 +44,7 @@ from app.auth import (
     hash_token, authenticate_local_user, new_pkce_verifier, pkce_challenge,
     decode_access_token, revoke_jwt,
 )
-from app.api import applications, courses, tokens, validate, admin
+from app.api import applications, courses, tokens, validate, admin, roles
 from app.courses import (
     TEACHER_DELETED, claim_course_tokens, close_courses_of, is_join_code, open_invitation_count,
 )
@@ -356,8 +357,9 @@ async def openid_callback(request: Request, code: str | None = None, state: str 
 
     response = RedirectResponse(url=after_sign_in(request), status_code=303)
     delete_cookie(response, COURSE_JOIN_COOKIE)
-    set_cookie(response, SESSION_COOKIE, create_session_token(user),
-               max_age=session_lifetime_seconds(user))
+    administrator = await is_administrator(db, user)
+    set_cookie(response, SESSION_COOKIE, create_session_token(user, administrator),
+               max_age=session_lifetime_seconds(user, administrator))
     delete_cookie(response, OAUTH_STATE_COOKIE)
     delete_cookie(response, OAUTH_VERIFIER_COOKIE)
     return response
@@ -386,6 +388,9 @@ async def dashboard(
         "app_name": config.app.name,
             "api_url": config.app.api_url,
             "user": user,
+            "is_administrator": await is_administrator(db, user),
+            "can_teach": await can_teach(db, user),
+            "roles": await role_names(db, user),
             "tokens": user_tokens,
             "applications": applications,
             "application_roles": application_roles,
@@ -534,7 +539,7 @@ async def delete_my_account(
         raise HTTPException(status_code=401, detail="Account unavailable")
     if request.cookies.get(SESSION_COOKIE):
         user = await get_current_user(request, db)
-    if user.is_admin and await admin.is_last_admin(db, user.id):
+    if await admin.is_last_admin(db, user.id):
         raise HTTPException(status_code=400, detail="Cannot delete the last remaining admin")
 
     user_id = user.id
@@ -634,8 +639,9 @@ async def login_local(
     await claim_course_tokens(db, user)
     response = RedirectResponse(url=after_sign_in(request), status_code=303)
     delete_cookie(response, COURSE_JOIN_COOKIE)
-    set_cookie(response, SESSION_COOKIE, create_session_token(user),
-               max_age=session_lifetime_seconds(user))
+    administrator = await is_administrator(db, user)
+    set_cookie(response, SESSION_COOKIE, create_session_token(user, administrator),
+               max_age=session_lifetime_seconds(user, administrator))
     return response
 
 
@@ -711,6 +717,7 @@ app.include_router(validate.user_router)
 app.include_router(applications.router)
 app.include_router(courses.router)
 app.include_router(admin.router)
+app.include_router(roles.router)
 
 
 if __name__ == "__main__":

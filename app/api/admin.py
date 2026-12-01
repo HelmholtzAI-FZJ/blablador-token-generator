@@ -5,13 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import joinedload, selectinload
-from pydantic import BaseModel, Field, StrictBool, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 from app.database import get_db, lock_user_for_update
-from app.models import Application, ApplicationMember, Course, CourseInvitation, ROLE_OWNER, User, Token
+from app.models import Application, ApplicationMember, Course, CourseInvitation, ROLE_OWNER, Role, User, Token, user_roles
+from app.roles import BUILTIN_ADMIN, BUILTIN_TEACHER, is_administrator
 from app.config import get_config
 from app.tombstones import (
-    identity_reference, is_user_deleted, lift_deletions_for_email, lift_deletions_for_subject,
-    record_deletion,
+    email_reference, identity_reference, lift_deletions_for_email, lift_deletions_for_subject,
+    lift_oauth_deletions_for_email, record_deletion,
 )
 from app.auth import (
     get_current_admin, get_current_user, hash_password_async, invalidate_sessions, normalize_email,
@@ -21,8 +22,11 @@ from app import course_mail
 from app.api.applications import delete_application_and_tokens
 from app.courses import (
     QUOTA_PENDING, QUOTA_REJECTED, apply_quota, check_quota_limits, quota_approved,
-    SUSPENDED_BY_ADMIN, TEACHER_DELETED, TEACHER_ROLE_REMOVED, close_course, close_courses_of, delete_course,
+    SUSPENDED_BY_ADMIN, TEACHER_DELETED, close_course, close_courses_of, delete_course,
     is_active,
+)
+from app.access import (  # noqa: F401
+    access_of, admin_from_other_roles, apply_access_change, can_sign_in, is_last_admin, refuse_removing_last_admin,
 )
 from app.memberships import notify_orphaned, orphan_applications_left_by, orphaned_query
 from app.rate_limit import limiter, RATE_LIMITS, user_or_ip
@@ -42,53 +46,9 @@ async def lock_admin_actor(db: AsyncSession, admin_id: str, request: Request) ->
     admin = await lock_user_for_update(db, admin_id, admin_membership=True)
     if request.cookies.get(SESSION_COOKIE):
         await get_current_user(request, db)
-    if admin is None or not admin.is_admin:
+    if admin is None or not await is_administrator(db, admin):
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return admin
-
-
-def can_sign_in(user: User) -> bool:
-    """Whether the account has a sign-in method this deployment offers."""
-    config = get_config()
-    if user.unity_id is not None:
-        return bool(config.oauth.client_id)
-    return config.local.enabled and user.password_hash is not None
-
-
-def _can_sign_in_condition():
-    config = get_config()
-    methods = []
-    if config.oauth.client_id:
-        methods.append(User.unity_id.isnot(None))
-    if config.local.enabled:
-        methods.append(and_(User.unity_id.is_(None), User.password_hash.isnot(None)))
-    return or_(*methods) if methods else False
-
-
-async def is_last_admin(db: AsyncSession, user_id: str) -> bool:
-    """Whether removing this administrator would leave nobody able to sign
-    in and administer. Call under the admin membership lock."""
-    target = await db.execute(select(User).where(User.id == user_id))
-    target_user = target.scalar_one_or_none()
-    if (target_user is None or not target_user.is_admin or not can_sign_in(target_user)
-            or await is_user_deleted(db, target_user)):
-        return False
-    result = await db.execute(
-        select(User)
-        .where(User.is_admin.is_(True), User.id != user_id, _can_sign_in_condition())
-        .order_by(User.id)
-        .limit(MAX_PAGE_SIZE + 1)
-    )
-    candidates = result.scalars().all()
-    for candidate in candidates[:MAX_PAGE_SIZE]:
-        if not await is_user_deleted(db, candidate):
-            return False
-    if len(candidates) > MAX_PAGE_SIZE:
-        raise HTTPException(
-            status_code=503,
-            detail="Review disabled administrator accounts before changing administrator access",
-        )
-    return True
 
 
 class AdminTokenResponse(BaseModel):
@@ -119,12 +79,23 @@ class UserResponse(BaseModel):
     created_at: str
     unity_id: str | None = None
     has_password: bool = False
+    # Every role held, built-in ones (admin, teacher) first.
+    roles: list[str] = []
+    # Permissions from the built-in flags or any defined role.
+    can_administer: bool = False
+    can_teach: bool = False
 
     @classmethod
-    def of(cls, user: User) -> "UserResponse":
+    def of(cls, user: User, defined: list[Role]) -> "UserResponse":
+        builtin = [name for name, held in ((BUILTIN_ADMIN, user.is_admin), (BUILTIN_TEACHER, user.is_teacher)) if held]
         return cls(
             id=user.id, email=user.email, name=user.name, is_admin=user.is_admin,
             is_teacher=bool(user.is_teacher), is_course_user=bool(user.is_course_user),
+            roles=builtin + sorted(role.name for role in defined),
+            can_administer=user.is_admin or any(role.grants_admin for role in defined),
+            can_teach=not user.is_course_user and (
+                bool(user.is_teacher) or any(role.grants_teaching for role in defined)
+            ),
             teacher_requested_at=isoformat_utc(user.teacher_requested_at),
             created_at=isoformat_utc(user.created_at),
             unity_id=user.unity_id, has_password=user.password_hash is not None,
@@ -159,8 +130,27 @@ class UpdateUserRequest(BaseModel):
 
 
 class RestoreOAuthRequest(BaseModel):
+    """Exactly one: the email the account had when deleted, or its subject."""
+    email: str | None = Field(None, min_length=3, max_length=255)
     # Provider subjects are printable ASCII (see the OAuth profile check).
-    subject: str = Field(..., min_length=1, max_length=255, pattern=r"^[\x21-\x7e]+$")
+    subject: str | None = Field(None, min_length=1, max_length=255, pattern=r"^[\x21-\x7e]+$")
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        email = normalize_email(value)
+        if any(c.isspace() or unicodedata.category(c).startswith("C") for c in email) \
+                or email.count("@") != 1 or not all(email.split("@")):
+            raise ValueError("Invalid email address")
+        return email
+
+    @model_validator(mode="after")
+    def one_identifier(self) -> "RestoreOAuthRequest":
+        if (self.email is None) == (self.subject is None):
+            raise ValueError("Give either email or subject")
+        return self
 
 
 @router.get("/tokens", response_model=list[AdminTokenResponse])
@@ -301,7 +291,7 @@ async def list_users(
     """Accounts, newest first; q matches part of the email, name or OAuth
     subject, ignoring case."""
     offset = (page - 1) * page_size
-    query = select(User)
+    query = select(User).options(selectinload(User.roles))
     search = (q or "").strip().lower()
     if search:
         query = query.where(or_(
@@ -321,7 +311,7 @@ async def list_users(
     logger.info("admin=%s action=list_users page=%d searched=%s", admin.id, page, bool(search))
 
     return [
-        UserResponse.of(u) for u in users
+        UserResponse.of(u, u.roles) for u in users
     ]
 
 
@@ -376,7 +366,7 @@ async def create_user(
         user.is_admin,
     )
 
-    return UserResponse.of(user)
+    return UserResponse.of(user, [])
 
 
 @router.patch("/users/{user_id}", response_model=UserResponse)
@@ -415,28 +405,19 @@ async def update_user(
                 detail="OAuth accounts sign in through the identity provider and cannot have a password",
             )
         user.password_hash = password_hash
-    if body.is_admin is False and await is_last_admin(db, user_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot demote the last remaining admin",
-        )
-    was_admin = user.is_admin
-    role_changed = body.is_admin is not None and body.is_admin != user.is_admin
-    if role_changed:
+    before = await access_of(db, user)
+    if before.admin and body.is_admin is False and not await admin_from_other_roles(db, user.id, ()):
+        await refuse_removing_last_admin(db, [user.id])
+    if body.is_admin is not None:
         user.is_admin = body.is_admin
-    if body.password is not None or role_changed:
-        await invalidate_sessions(user, db)
-    was_teacher = bool(user.is_teacher)
-    closed_courses = []
-    teacher_granted = False
-    if body.is_teacher is not None and body.is_teacher != was_teacher:
+    if body.is_teacher is not None:
         user.is_teacher = body.is_teacher
-        teacher_granted = body.is_teacher
-        if not body.is_teacher:
-            closed_courses = await close_courses_of(db, user, TEACHER_ROLE_REMOVED)
     request_declined = body.teacher_requested is False and user.teacher_requested_at is not None
-    if user.is_teacher or request_declined:
+    if request_declined:
         user.teacher_requested_at = None
+    after, closed_courses = await apply_access_change(db, user, before)
+    if body.password is not None and after.admin == before.admin:
+        await invalidate_sessions(user, db)
 
     try:
         await db.commit()
@@ -450,18 +431,25 @@ async def update_user(
         "courses_closed=%d teacher_request_declined=%s password_changed=%s name_changed=%s",
         admin.id,
         user.id,
-        was_admin,
-        user.is_admin,
-        was_teacher,
-        user.is_teacher,
+        before.admin,
+        after.admin,
+        before.teach,
+        after.teach,
         len(closed_courses),
         request_declined,
         body.password is not None,
         body.name is not None,
     )
-    if teacher_granted:
+    if after.teach and not before.teach:
         course_mail.teacher_role_granted(user)
-    return UserResponse.of(user)
+    return UserResponse.of(user, await defined_roles_of(db, user.id))
+
+
+async def defined_roles_of(db: AsyncSession, user_id: str) -> list[Role]:
+    result = await db.execute(
+        select(Role).join(user_roles, user_roles.c.role_id == Role.id).where(user_roles.c.user_id == user_id)
+    )
+    return list(result.scalars().all())
 
 
 @router.delete("/users/{user_id}")
@@ -484,7 +472,7 @@ async def delete_user(
     if user.id == admin.id:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
 
-    if user.is_admin and await is_last_admin(db, user_id):
+    if await is_last_admin(db, user_id):
         raise HTTPException(
             status_code=400,
             detail="Cannot delete the last remaining admin",
@@ -551,13 +539,19 @@ async def restore_oauth_identity(
 ) -> dict:
     admin = await lock_admin_actor(db, admin.id, request)
     try:
-        count = await lift_deletions_for_subject(db, body.subject)
+        if body.email is not None:
+            count = await lift_oauth_deletions_for_email(db, body.email)
+            reference = email_reference(body.email)
+        else:
+            count = await lift_deletions_for_subject(db, body.subject)
+            reference = identity_reference(subject=body.subject)
         await db.commit()
     except Exception:
         await db.rollback()
         raise HTTPException(status_code=500, detail="Failed to restore OAuth identity")
-    logger.info("admin=%s action=restore_oauth_identity identity=%s count=%d",
-                admin.id, identity_reference(subject=body.subject), count)
+    logger.info("admin=%s action=restore_oauth_identity identity=%s count=%d", admin.id, reference, count)
+    if body.email is not None and count == 0:
+        raise HTTPException(status_code=404, detail="No deleted OAuth account had this email")
     return {"message": "OAuth identity may sign in again", "deletions_lifted": count}
 
 

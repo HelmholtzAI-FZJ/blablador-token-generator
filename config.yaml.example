@@ -173,6 +173,11 @@ admin_panel:
   # Matches per page in the admin token search (10-500).
   token_search_page_size: 50
 
+roles:
+  # Roles administrators may define in the admin panel (Roles tab), beyond
+  # the built-in admin and teacher (1-1000).
+  max_roles: 50
+
 smtp:
   # Email the administrators when an application loses its last owner.
   enabled: false

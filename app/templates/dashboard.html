@@ -26,7 +26,10 @@
             align-items: center;
         }
         .header-left h1 { font-size: 1.25rem; }
-        .header-right { display: flex; align-items: center; gap: 1rem; }
+        .header-right { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+        .user-roles { display: inline-flex; gap: 0.25rem; flex-wrap: wrap; }
+        .role-badge { padding: 0.1rem 0.45rem; border-radius: 4px; font-size: 0.75rem; background: rgba(255,255,255,0.18); color: white; }
+        .role-badge.role-admin { background: #f39c12; }
         .header-right a, .header-right button {
             color: white;
             text-decoration: none;
@@ -138,7 +141,12 @@
         </div>
         <div class="header-right">
             <span>{{ user.name }} ({{ user.email }})</span>
-            {% if user.is_admin %}
+            {% if roles %}
+            <span class="user-roles" aria-label="Your roles">
+                {% for role in roles %}<span class="role-badge{% if role == 'admin' %} role-admin{% endif %}">{{ role }}</span>{% endfor %}
+            </span>
+            {% endif %}
+            {% if is_administrator %}
             <a href="/admin/tokens" style="color: #f39c12; font-weight: bold;">Admin Panel</a>
             {% endif %}
             <a href="/logout" data-action="logout" style="color: white; text-decoration: none; cursor: pointer;">Logout</a>
@@ -148,7 +156,7 @@
     <div class="container">
         <div class="tabs" role="tablist">
             <div class="tab active" role="tab" data-action="switch-tab" data-tab="tokens">Tokens</div>
-            {% if courses.enabled and user.is_teacher %}
+            {% if courses.enabled and can_teach %}
             <div class="tab" role="tab" data-action="switch-tab" data-tab="courses">My courses</div>
             {% endif %}
             <div class="tab" role="tab" data-action="switch-tab" data-tab="applications">Applications</div>
@@ -256,7 +264,7 @@ curl {{ api_url }}/api/v1/user \
   -H "Authorization: Bearer YOUR_TOKEN_HERE"</pre>
         </div>
 
-        {% if course_mail and courses.notify_by_mail and courses.allow_teacher_requests and not user.is_teacher and not user.is_course_user %}
+        {% if courses.enabled and course_mail and courses.notify_by_mail and courses.allow_teacher_requests and not can_teach and not user.is_course_user %}
         <div class="card" id="teacherRequestCard">
             <h2>Teaching a course?</h2>
             <p class="muted">Teachers can give each student of a course a token that ends with the course. Ask the administrators for the teacher role; you get an email once it is granted.</p>
@@ -266,7 +274,7 @@ curl {{ api_url }}/api/v1/user \
         {% endif %}
         </div>
 
-        {% if courses.enabled and user.is_teacher %}
+        {% if courses.enabled and can_teach %}
         <div id="courses-tab" class="tab-content">
         <div class="card" id="coursesCard" data-max-days="{{ courses.max_days }}" data-max-seats="{{ courses.max_seats }}" data-mail="{{ 'true' if course_mail else 'false' }}">
             <h2>My courses</h2>
@@ -392,7 +400,7 @@ curl {{ api_url }}/api/v1/user \
     
     <script src="/static/common.js"></script>
     <script src="/static/dashboard.js"></script>
-    {% if courses.enabled and user.is_teacher %}
+    {% if courses.enabled and can_teach %}
     <script src="/static/courses.js"></script>
     {% endif %}
 </body>

@@ -384,6 +384,17 @@
           },
           "type": "object"
         },
+        "roles": {
+          "additionalProperties": false,
+          "properties": {
+            "max_roles": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
         "smtp": {
           "additionalProperties": false,
           "type": "object",

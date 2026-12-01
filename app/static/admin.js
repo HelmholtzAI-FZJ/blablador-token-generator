@@ -22,6 +22,14 @@ document.querySelectorAll('.datetime-date').forEach(el => {
     if (utc) el.textContent = toLocalDate(utc);
 });
 
+// Paging controls show only when there is more than one page.
+function setPager(name, page, hasMore) {
+    const previous = document.getElementById(name + 'Previous');
+    previous.disabled = page <= 1;
+    document.getElementById(name + 'Next').disabled = !hasMore;
+    previous.parentElement.hidden = page <= 1 && !hasMore;
+}
+
 function switchTab(tab) {
     const tabName = tab.dataset.tab;
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -35,6 +43,9 @@ function switchTab(tab) {
     }
     if (tabName === 'courses') {
         loadCourses();
+    }
+    if (tabName === 'roles') {
+        loadRoles();
     }
     if (tabName === 'applications') {
         loadApplications();
@@ -60,12 +71,11 @@ async function loadUsers(page = 1) {
         if (!response.ok) throw new Error('User listing failed');
         const users = await response.json();
         usersPage = page;
-        document.getElementById('usersPrevious').disabled = page <= 1;
-        document.getElementById('usersNext').disabled = response.headers.get('X-Has-More') !== 'true';
+        setPager('users', page, response.headers.get('X-Has-More') === 'true');
         document.getElementById('usersPage').textContent = `Page ${page}`;
         
         if (users.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="7" class="empty">${search ? 'No users match' : 'No users'}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" class="empty">${search ? 'No users match' : 'No users'}</td></tr>`;
             return;
         }
         
@@ -80,16 +90,20 @@ async function loadUsers(page = 1) {
                         ? `<span class="badge badge-oauth">OAuth</span><code class="subject" title="OAuth subject">${escapeHtml(user.unity_id)}</code>`
                         : ''}
                 </td>
-                <td>${user.is_admin ? 'Yes' : 'No'}</td>
-                <td>${user.is_teacher ? 'Yes' : (user.teacher_requested_at
-                    ? `<span class="badge badge-pending" title="Requested ${escapeHtml(new Date(user.teacher_requested_at).toLocaleString())}">Requested</span>`
-                    : 'No')}</td>
+                <td>
+                    ${user.roles.map(role => `<span class="badge ${role === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role)}</span>`).join('')}
+                    ${user.teacher_requested_at && !user.can_teach
+                        ? `<span class="badge badge-pending" title="Requested ${escapeHtml(new Date(user.teacher_requested_at).toLocaleString())}">Teacher requested</span>`
+                        : ''}
+                    ${user.roles.length === 0 && !user.teacher_requested_at ? '<span style="color:#999;">none</span>' : ''}
+                </td>
                 <td>${new Date(user.created_at).toLocaleString()}</td>
                 <td>
                     ${user.has_password
                         ? `<button class="btn btn-small" data-action="reset-password" data-id="${escapeHtml(user.id)}">Reset Password</button>`
                         : ''}
-                    ${user.is_course_user ? '' : `<button class="btn btn-small" data-action="toggle-admin" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-admin="${user.is_admin}">${user.is_admin ? 'Remove Admin' : 'Make Admin'}</button>
+                    ${user.is_course_user ? '' : `<button class="btn btn-small" data-action="edit-user-roles" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-roles="${escapeHtml(JSON.stringify(user.roles))}">Edit Roles</button>
+                    <button class="btn btn-small" data-action="toggle-admin" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-admin="${user.is_admin}">${user.is_admin ? 'Remove Admin' : 'Make Admin'}</button>
                     <button class="btn btn-small" data-action="toggle-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-teacher="${user.is_teacher}">${user.is_teacher ? 'Remove Teacher' : 'Make Teacher'}</button>
                     ${user.teacher_requested_at ? `<button class="btn btn-small" data-action="decline-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Decline</button>` : ''}`}
                     <button class="btn btn-small btn-danger" data-action="revoke-credentials" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Revoke All Credentials</button>
@@ -98,7 +112,7 @@ async function loadUsers(page = 1) {
             </tr>
         `).join('');
     } catch (e) {
-        tbody.innerHTML = '<tr><td colspan="7" class="empty">Failed to load users</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="empty">Failed to load users</td></tr>';
     }
 }
 
@@ -224,18 +238,21 @@ async function revokeCredentials(userId, account) {
 }
 
 async function restoreOAuthAccount() {
-    const subject = prompt('Enter the exact OAuth subject ID of the disabled account to restore:');
-    if (!subject || !confirm('Allow this OAuth subject to sign in again?')) return;
+    const email = (prompt('Email of the deleted account (the address it had when it was deleted):') || '').trim();
+    if (!email || !confirm(`Allow the deleted account with ${email} to sign in again? It starts as a new, empty account.`)) return;
     try {
         const response = await fetch('/api/admin/users/restore-oauth', {
             method: 'POST', headers: csrfHeaders({'Content-Type': 'application/json'}),
-            body: JSON.stringify({subject}),
+            body: JSON.stringify({email}),
         });
-        if (!response.ok) throw new Error('Restoration failed');
-        alert('OAuth account restored. The user can sign in again.');
+        if (!response.ok) throw new Error(await errorMessage(response));
+        const result = await response.json();
+        alert(result.deletions_lifted > 1
+            ? `${result.deletions_lifted} deleted accounts with this email may sign in again.`
+            : 'The account may sign in again.');
         loadUsers();
-    } catch {
-        alert('OAuth account restoration could not be completed.');
+    } catch (error) {
+        alert('Restoring the account failed: ' + error.message);
     }
 }
 
@@ -353,6 +370,145 @@ async function declineTeacher(userId, account) {
     loadUsers(usersPage);
 }
 
+// Roles: the built-in admin and teacher, and those administrators define.
+async function fetchRoles() {
+    const response = await fetch('/api/admin/roles');
+    if (!response.ok) throw new Error(await errorMessage(response));
+    return response.json();
+}
+
+function grantsText(role) {
+    const grants = [];
+    if (role.grants_admin) grants.push('administration');
+    if (role.grants_teaching) grants.push('teaching');
+    return grants.length ? grants.join(', ') : 'label only';
+}
+
+async function loadRoles() {
+    const tbody = document.getElementById('rolesTableBody');
+    try {
+        const roles = await fetchRoles();
+        tbody.innerHTML = roles.map(role => `
+            <tr>
+                <td><span class="badge ${role.name === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role.name)}</span>${role.builtin ? ' <small>built-in</small>' : ''}</td>
+                <td>${escapeHtml(role.description || '')}</td>
+                <td>${grantsText(role)}</td>
+                <td>${role.user_count}</td>
+                <td>${role.builtin ? '' : `
+                    <button class="btn btn-small" data-action="edit-role" data-role="${escapeHtml(JSON.stringify(role))}">Edit</button>
+                    <button class="btn btn-small btn-danger" data-action="delete-role" data-id="${escapeHtml(role.id)}" data-name="${escapeHtml(role.name)}" data-users="${role.user_count}">Delete</button>`}
+                </td>
+            </tr>
+        `).join('');
+    } catch (error) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty">Failed to load roles</td></tr>';
+    }
+}
+
+function editRole(role) {
+    document.getElementById('roleId').value = role.id;
+    document.getElementById('roleName').value = role.name;
+    document.getElementById('roleDescription').value = role.description || '';
+    document.getElementById('roleGrantsAdmin').checked = role.grants_admin;
+    document.getElementById('roleGrantsTeaching').checked = role.grants_teaching;
+    document.getElementById('roleFormTitle').textContent = `Edit Role ${role.name}`;
+    document.getElementById('roleSubmit').textContent = 'Save Role';
+    document.getElementById('roleCancel').style.display = '';
+    document.getElementById('roleName').focus();
+}
+
+function cancelRoleEdit() {
+    document.getElementById('roleForm').reset();
+    document.getElementById('roleId').value = '';
+    document.getElementById('roleFormTitle').textContent = 'Create Role';
+    document.getElementById('roleSubmit').textContent = 'Create Role';
+    document.getElementById('roleCancel').style.display = 'none';
+}
+
+document.getElementById('roleForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = document.getElementById('roleId').value;
+    const body = {
+        name: document.getElementById('roleName').value.trim(),
+        description: document.getElementById('roleDescription').value.trim(),
+        grants_admin: document.getElementById('roleGrantsAdmin').checked,
+        grants_teaching: document.getElementById('roleGrantsTeaching').checked,
+    };
+    if (id && !confirm(`Save role ${body.name}? Changes apply to everyone holding it; sessions end if administration changes, and courses close if teaching is removed.`)) return;
+    const response = await fetch(id ? `/api/admin/roles/${encodeURIComponent(id)}` : '/api/admin/roles', {
+        method: id ? 'PATCH' : 'POST',
+        headers: csrfHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+        alert('Saving the role failed: ' + await errorMessage(response));
+        return;
+    }
+    cancelRoleEdit();
+    loadRoles();
+});
+
+async function deleteRole(roleId, name, users) {
+    const holders = users === '0' ? '' : ` ${users} user(s) lose it and what it grants.`;
+    if (!confirm(`Delete role ${name}?${holders}`)) return;
+    const response = await fetch(`/api/admin/roles/${encodeURIComponent(roleId)}`, {
+        method: 'DELETE',
+        headers: csrfHeaders(),
+    });
+    if (!response.ok) alert('Deleting the role failed: ' + await errorMessage(response));
+    loadRoles();
+}
+
+let _rolesModalUserId = null;
+
+async function openUserRoles(userId, account, held) {
+    let roles;
+    try {
+        roles = await fetchRoles();
+    } catch (error) {
+        alert('Failed to load roles: ' + error.message);
+        return;
+    }
+    _rolesModalUserId = userId;
+    document.getElementById('rolesModalAccount').textContent = account;
+    document.getElementById('rolesModalChoices').innerHTML = roles.map(role => `
+        <label class="role-choice">
+            <input type="checkbox" value="${escapeHtml(role.name)}" ${held.includes(role.name) ? 'checked' : ''}>
+            <span class="badge ${role.name === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role.name)}</span>
+            <small>${escapeHtml(grantsText(role))}${role.description ? ' — ' + escapeHtml(role.description) : ''}</small>
+        </label>
+    `).join('');
+    document.getElementById('rolesModal').style.display = 'flex';
+}
+
+function closeUserRoles() {
+    document.getElementById('rolesModal').style.display = 'none';
+    _rolesModalUserId = null;
+}
+
+async function submitUserRoles() {
+    const userId = _rolesModalUserId;
+    if (!userId) return;
+    const roles = [...document.querySelectorAll('#rolesModalChoices input:checked')].map(input => input.value);
+    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/roles`, {
+        method: 'PUT',
+        headers: csrfHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({roles}),
+    });
+    if (!response.ok) {
+        alert('Role change failed: ' + await errorMessage(response));
+        return;
+    }
+    closeUserRoles();
+    const self = document.querySelector('meta[name="current-user-id"]').content;
+    const updated = await response.json();
+    if (userId === self && !updated.can_administer) {
+        window.location.href = '/';
+        return;
+    }
+    loadUsers(usersPage);
+}
+
 let coursesPage = 1;
 
 async function loadCourses(page = 1) {
@@ -362,8 +518,7 @@ async function loadCourses(page = 1) {
         if (!response.ok) throw new Error(await errorMessage(response));
         const courses = await response.json();
         coursesPage = page;
-        document.getElementById('coursesPrevious').disabled = page <= 1;
-        document.getElementById('coursesNext').disabled = response.headers.get('X-Has-More') !== 'true';
+        setPager('courses', page, response.headers.get('X-Has-More') === 'true');
         if (courses.length === 0) {
             tbody.innerHTML = '<tr><td colspan="7" class="empty">No courses</td></tr>';
             return;
@@ -518,8 +673,7 @@ async function loadApplications(page = 1) {
         if (!response.ok) throw new Error(await errorMessage(response));
         const applications = await response.json();
         applicationsPage = page;
-        document.getElementById('applicationsPrevious').disabled = page <= 1;
-        document.getElementById('applicationsNext').disabled = response.headers.get('X-Has-More') !== 'true';
+        setPager('applications', page, response.headers.get('X-Has-More') === 'true');
         if (applications.length === 0) {
             tbody.innerHTML = `<tr><td colspan="6" class="empty">${search ? 'No applications match' : 'No applications'}</td></tr>`;
             return;
@@ -580,6 +734,12 @@ registerActions({
         document.getElementById('userSearch').value = '';
         loadUsers();
     },
+    'edit-role': (el) => editRole(JSON.parse(el.dataset.role)),
+    'delete-role': (el) => deleteRole(el.dataset.id, el.dataset.name, el.dataset.users),
+    'cancel-role-edit': () => cancelRoleEdit(),
+    'edit-user-roles': (el) => openUserRoles(el.dataset.id, el.dataset.account, JSON.parse(el.dataset.roles)),
+    'submit-user-roles': () => submitUserRoles(),
+    'close-user-roles': () => closeUserRoles(),
     'toggle-password': () => togglePasswordVisibility(),
     'submit-password': () => submitPasswordReset(),
     'close-password': () => closePasswordModal(),
