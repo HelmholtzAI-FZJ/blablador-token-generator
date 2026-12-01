@@ -1,0 +1,54 @@
+name: Tag release
+
+# Merging a `release: X.Y.Z` pull request (the one scripts/prepare_release.py
+# opens) tags the merge commit and starts the release workflow at that tag.
+# A tag pushed with GITHUB_TOKEN does not start a workflow run by itself, so
+# the tag is pushed and the workflow is then dispatched at it explicitly.
+# The release workflow still verifies the tag: on main, CI passed, versions
+# agree, version not published yet.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write  # create and push the tag
+  actions: write   # dispatch the release workflow at the tag
+
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: "startsWith(github.event.head_commit.message, 'release: ')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Tag the release commit and start the release workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          git fetch --tags --force
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          init_version=$(sed -n 's/^__version__ = "\([^"]*\)"/\1/p' app/__init__.py)
+          chart_version=$(sed -n 's/^version: *//p' helm/blablador-token-generator/Chart.yaml)
+          app_version=$(sed -n 's/^appVersion: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' helm/blablador-token-generator/Chart.yaml)
+          [ "$init_version" = "$version" ] || fail "app/__init__.py has $init_version, pyproject.toml $version"
+          [ "$chart_version" = "$version" ] || fail "Chart version is $chart_version, pyproject.toml $version"
+          [ "$app_version" = "$version" ] || fail "Chart appVersion is $app_version, pyproject.toml $version"
+          grep -q "^## \[$version\]" CHANGELOG.md || fail "CHANGELOG.md has no '## [$version]' section"
+          if git rev-parse --quiet --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already tagged; nothing to do"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$version" -m "v$version"
+          git push origin "v$version"
+          gh workflow run release.yml --ref "v$version"
+          echo "Tagged v$version and started the release workflow" >> "$GITHUB_STEP_SUMMARY"
