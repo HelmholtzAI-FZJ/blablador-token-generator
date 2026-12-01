@@ -1,0 +1,49 @@
+name: Release PR
+
+# Conventional commits on main (a squash-merged pull request title is the
+# commit message) make release-please keep a "chore: release X.Y.Z" pull
+# request open that bumps pyproject.toml, app/__init__.py, the chart and
+# CHANGELOG.md. Merging it creates the tag and the GitHub release; the release
+# workflow then publishes and attaches the digests.
+#
+# RELEASE_PLEASE_TOKEN (optional but recommended): a fine-grained personal
+# access token with contents and pull requests write, so CI runs on the release
+# pull request without a maintainer approving it first. With the default
+# GITHUB_TOKEN, GitHub holds those runs for approval and a tag created by the
+# bot does not start a workflow by itself, so the last step dispatches it.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write  # dispatch the release workflow when no token is set
+    env:
+      RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ env.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - name: Start the release workflow at the new tag
+        if: ${{ steps.release.outputs.release_created == 'true' && env.RELEASE_PLEASE_TOKEN == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh workflow run release.yml --ref "$TAG"

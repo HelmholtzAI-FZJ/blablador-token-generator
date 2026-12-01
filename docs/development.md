@@ -96,34 +96,40 @@ with an outdated Trivy.
 
 ## Releases
 
+Conventional commit messages decide the next version: `feat` bumps the minor,
+`fix` and `deps` the patch, and `chore`, `ci`, `docs`, `test`, `build` and
+`refactor` do not bump on their own. Pull requests are squash-merged, so the
+pull request title is the commit message.
+
+release-please reads those commits and keeps a `chore: release X.Y.Z` pull
+request open that bumps `pyproject.toml`, `app/__init__.py`, the chart's
+`version` and `appVersion` and `CHANGELOG.md`. The `Release PR lockfile`
+workflow refreshes `uv.lock` in that pull request (uv rewrites the file without
+comments, so release-please cannot update it in place). Merging the release
+pull request creates the `vX.Y.Z` tag and the GitHub release, and starts the
+release workflow, which publishes and then adds the digests and scan results to
+that release.
+
 The version in `pyproject.toml`, `app/__init__.py`, the chart's `version` and
 `appVersion`, and `uv.lock` are always equal; a test and the release workflow
 check it.
 
-1. Describe the release under `## [Unreleased]` in `CHANGELOG.md`.
-2. Prepare it:
+One-time setup: create a fine-grained personal access token with contents and
+pull requests write, store it as the `RELEASE_PLEASE_TOKEN` secret, and let it
+create `v*` tags if a tag ruleset restricts who may. Without the token the
+workflow falls back to `GITHUB_TOKEN`: GitHub then asks a maintainer to approve
+the release pull request's runs, and the tag is started with
+`gh workflow run release.yml --ref vX.Y.Z` instead of by the tag push.
 
-   ```bash
-   uv run python scripts/prepare_release.py 1.6.0
-   ```
-
-   The script renames the changelog section to `## [1.6.0] - <date>`, bumps the
-   versions, refreshes `uv.lock`, commits on `release/v1.6.0` and opens the pull
-   request titled `release: 1.6.0`.
-3. Merge once CI passes. The `Tag release` workflow then tags the merge commit
-   and starts this workflow at the tag (a tag pushed with a workflow's
-   `GITHUB_TOKEN` does not start a run by itself, so it dispatches it).
-
-To retry a publish, or when a tag was pushed by hand, dispatch the workflow on
-the tag:
+To publish a tag again, dispatch the workflow on it:
 
 ```bash
-git tag -a v1.6.0 -m v1.6.0 && git push origin v1.6.0
 gh workflow run release.yml --ref v1.6.0
 ```
 
 The release workflow refuses tags on commits that are not on `main` or whose
-CI has not passed, and versions that are already published. It then builds
+CI did not pass (it waits up to 20 minutes for CI on that commit), and versions
+that are already published. It then builds
 the three images once for `linux/amd64` and `linux/arm64` into OCI archives
 (no build cache), scans and gates every architecture of those archives in a
 job without credentials, and pushes exactly the scanned bytes from a job in
@@ -131,7 +137,7 @@ the `release` environment to
 `registry.jsc.fz-juelich.de/kaas/rke2-clusters/blablador/blablador-token-generator{,-postgresql,-redis}`
 (tags `X.Y.Z` and `X.Y`), with SBOM and provenance attestations. It publishes
 the chart to `oci://registry.jsc.fz-juelich.de/kaas/rke2-clusters/blablador/charts`
-and creates a GitHub release with the changelog section, the image digests,
+and completes the GitHub release with the changelog section, the image digests,
 the scan results and the command to verify an image's attestation. Publishing
 needs the secrets `JSC_REGISTRY_USER` and `JSC_REGISTRY_TOKEN` (a GitLab deploy
 token with `read_registry` and `write_registry`) in the `release` environment.
@@ -139,7 +145,7 @@ token with `read_registry` and `write_registry`) in the `release` environment.
 Protect the release path in the repository settings: require reviewers for
 the `release` environment and keep the registry secrets there, protect
 `main` (pull requests with passing CI), and restrict who may create `v*`
-tags (tag ruleset).
+tags (tag ruleset) - release-please's token must be one of them.
 
 ## Documentation
 
