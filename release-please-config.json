@@ -16,7 +16,7 @@
         { "type": "deps", "section": "Changed" },
         { "type": "revert", "section": "Changed" },
         { "type": "security", "section": "Security" },
-        { "type": "docs", "section": "Documentation" },
+        { "type": "docs", "section": "Documentation", "hidden": true },
         { "type": "style", "section": "Styles", "hidden": true },
         { "type": "chore", "section": "Miscellaneous Chores", "hidden": true },
         { "type": "refactor", "section": "Code Refactoring", "hidden": true },
