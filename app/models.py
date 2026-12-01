@@ -346,3 +346,33 @@ class DeletedUser(Base):
     unity_id_hash: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     email_hash: Mapped[str] = mapped_column(String(64), index=True)
     deleted_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class KeyRequest(Base):
+    """An app asking for an API key (the key hand-off, like OAuth's device
+    flow). The app holds the request id and polls with it; only its SHA-256
+    is stored. The user approves by the short user_code. The new token's
+    value is kept encrypted only until the app collects it."""
+
+    __tablename__ = "key_requests"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    request_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_code: Mapped[str] = mapped_column(String(8), unique=True)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    days: Mapped[int] = mapped_column(Integer)
+    return_url: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # pending, approved, denied or collected.
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    last_polled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    token_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("tokens.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    sealed_token: Mapped[str | None] = mapped_column(String(512), nullable=True)

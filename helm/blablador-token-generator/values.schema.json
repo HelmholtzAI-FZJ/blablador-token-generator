@@ -346,6 +346,12 @@
             },
             "course_invite": {
               "type": "string"
+            },
+            "key_request_start": {
+              "type": "string"
+            },
+            "key_request_poll": {
+              "type": "string"
             }
           },
           "type": "object"

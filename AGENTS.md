@@ -271,6 +271,7 @@ token_generator/
 │   ├── api/
 │   │   ├── tokens.py    # /tokens: create, list, renew, rotate, revoke
 │   │   ├── validate.py  # POST /api/v1/auth/validate
+│   │   ├── key_requests.py  # Key hand-off to the apps (device-style approval)
 │   │   └── admin.py     # /api/admin: tokens and users
 │   ├── templates/       # Jinja2 HTML templates
 │   └── static/          # Page scripts (no inline JavaScript: CSP)

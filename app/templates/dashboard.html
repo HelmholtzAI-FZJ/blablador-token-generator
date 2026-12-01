@@ -49,6 +49,7 @@
         .card h2 { margin-bottom: 1rem; color: #2c3e50; }
         .form-group { margin-bottom: 1rem; }
         .prefill-note { background: #eaf4fc; border-left: 4px solid #3498db; padding: 0.75rem 1rem; border-radius: 4px; margin-bottom: 1rem; }
+        .same-name-note { margin-top: 0.5rem; }
         .token-description { font-size: 0.85rem; overflow-wrap: anywhere; }
         .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
         .form-group input, .form-group select, .form-group textarea {
@@ -170,7 +171,8 @@
             {% if token_prefill %}
             <div id="tokenPrefill" class="prefill-note" role="status" hidden
                  data-name="{{ token_prefill.name }}" data-description="{{ token_prefill.description }}"
-                 data-days="{{ token_prefill.days }}">Ready to create a token{% if token_prefill.name %} for <strong>{{ token_prefill.name }}</strong>{% endif %}: check the details and press <strong>Create Token</strong>, then copy the token into the app.</div>
+                 data-days="{{ token_prefill.days }}">Ready to create a token{% if token_prefill.name %} for <strong>{{ token_prefill.name }}</strong>{% endif %}: check the details and press <strong>Create Token</strong>, then copy the token into the app.{% if same_name_tokens %}
+                <p class="same-name-note">You already have {{ same_name_tokens|length }} active token{{ 's' if same_name_tokens|length > 1 }} called <strong>{{ token_prefill.name }}</strong> (created {% for t in same_name_tokens %}{{ t.created_at.strftime('%Y-%m-%d') }}{{ ', ' if not loop.last }}{% endfor %}). If this replaces {{ 'them' if same_name_tokens|length > 1 else 'it' }}, revoke the old {{ 'ones' if same_name_tokens|length > 1 else 'one' }} in the list below after the app works with the new token.</p>{% endif %}</div>
             {% endif %}
             <form id="createTokenForm">
                 <div class="form-group">

@@ -24,6 +24,15 @@ Sign in if asked; the dashboard then opens with the form filled in and a note
 saying so. Check the details, press **Create Token** and copy the token into
 the app. Nothing is created until you press the button.
 
+Newer Blablador apps skip the copying: **Get a Blablador API key** in the app
+opens a page here that says which app asks for a key and shows a code such as
+`WDJB-MJHT`. Check that the app shows the same code, then press **Approve**
+(or **Deny** if you did not just ask for one). The key goes straight to the
+app and appears in your token list like any other; requests expire after 10
+minutes. If you already have an active key with the same name, usually the
+same device set up again, the page offers to revoke the old one (ticked by
+default). The prefilled form mentions such keys too, but revokes nothing.
+
 !!! warning "The token is shown once"
     Copy it immediately with **Copy** (or reveal it with **View**). The service
     stores only a keyed hash and cannot show the value again. If you lose it,

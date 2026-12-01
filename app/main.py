@@ -47,7 +47,7 @@ from app.auth import (
     hash_token, authenticate_local_user, new_pkce_verifier, pkce_challenge,
     decode_access_token, revoke_jwt,
 )
-from app.api import applications, courses, tokens, validate, admin, roles
+from app.api import applications, courses, key_requests, tokens, validate, admin, roles
 from app.courses import (
     TEACHER_DELETED, claim_course_tokens, close_courses_of, is_join_code, open_invitation_count,
 )
@@ -59,7 +59,7 @@ from app.body_limit import BodySizeLimitMiddleware
 from app.timeutil import isoformat_utc
 from app.cookies import (
     COURSE_JOIN_COOKIE, CSRF_COOKIE, OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, SESSION_COOKIE,
-    TOKEN_PREFILL_COOKIE, delete_cookie, set_cookie,
+    KEY_REQUEST_COOKIE, TOKEN_PREFILL_COOKIE, delete_cookie, set_cookie,
 )
 
 config = get_config()
@@ -161,11 +161,18 @@ FORM_CSRF_PATHS = {"/login/local", "/admin/tokens/search"}
 # a forged cross-site request gains nothing there. Any route added here
 # must not read the session cookie.
 BEARER_PATHS = {"/api/v1/auth/validate", "/api/v1/user"}
+# The apps' key hand-off: no session, no cookies; the secret request id in
+# the body is the only credential.
+COOKIELESS_PATHS = {"/api/v1/key-requests", "/api/v1/key-requests/poll"}
+
+
+def checks_form_csrf(path: str) -> bool:
+    return path in FORM_CSRF_PATHS or key_requests.FORM_PATH.fullmatch(path) is not None
 
 
 @app.middleware("http")
 async def csrf_middleware(request: Request, call_next):
-    if request.url.path in BEARER_PATHS:
+    if request.url.path in BEARER_PATHS or request.url.path in COOKIELESS_PATHS:
         return await call_next(request)
 
     cookie_token = request.cookies.get(CSRF_COOKIE)
@@ -192,7 +199,7 @@ async def csrf_middleware(request: Request, call_next):
     else:
         # No header token: only endpoints that validate a csrf_token form
         # field themselves may accept plain form submissions.
-        if request.url.path not in FORM_CSRF_PATHS:
+        if not checks_form_csrf(request.url.path):
             return JSONResponse(
                 status_code=403,
                 content={"detail": "CSRF token missing or invalid"}
@@ -297,6 +304,9 @@ def after_sign_in(request: Request) -> str:
     kind, _, code = (request.cookies.get(COURSE_JOIN_COOKIE) or "").rpartition("-")
     if config.courses.enabled and kind == "join" and is_join_code(code):
         return f"/courses/{kind}/{code}"
+    key_request = key_requests.normalize_user_code(request.cookies.get(KEY_REQUEST_COOKIE))
+    if key_request:
+        return f"/key-requests/{key_requests.display_code(key_request)}"
     prefill = read_prefill_cookie(request.cookies.get(TOKEN_PREFILL_COOKIE))
     return prefilled_dashboard(prefill) if prefill else "/dashboard"
 
@@ -426,6 +436,7 @@ async def openid_callback(request: Request, code: str | None = None, state: str 
     response = RedirectResponse(url=after_sign_in(request), status_code=303)
     delete_cookie(response, COURSE_JOIN_COOKIE)
     delete_cookie(response, TOKEN_PREFILL_COOKIE)
+    delete_cookie(response, KEY_REQUEST_COOKIE)
     administrator = await is_administrator(db, user)
     set_cookie(response, SESSION_COOKIE, create_session_token(user, administrator),
                max_age=session_lifetime_seconds(user, administrator))
@@ -456,6 +467,8 @@ async def dashboard(
     applications = [application for application, _ in memberships]
     application_roles = {application.id: membership.role for application, membership in memberships}
     application_tokens = Counter(t.application_id for t in user_tokens if t.application_id)
+    prefilled = token_prefill(name, description, days) if prefill else None
+    same_name = await key_requests.same_name_tokens(db, user, prefilled["name"]) if prefilled and prefilled["name"] else []
 
     return templates.TemplateResponse(request, "dashboard.html", {
         "app_name": config.app.name,
@@ -474,7 +487,8 @@ async def dashboard(
             "blablador_test_url": config.token_test_url,
             "course_mail": config.courses.enabled and config.smtp.enabled,
             "login_name": config.login.name,
-            "token_prefill": token_prefill(name, description, days) if prefill else None,
+            "token_prefill": prefilled,
+            "same_name_tokens": same_name,
         }
     )
 
@@ -740,6 +754,7 @@ async def login_local(
     response = RedirectResponse(url=after_sign_in(request), status_code=303)
     delete_cookie(response, COURSE_JOIN_COOKIE)
     delete_cookie(response, TOKEN_PREFILL_COOKIE)
+    delete_cookie(response, KEY_REQUEST_COOKIE)
     administrator = await is_administrator(db, user)
     set_cookie(response, SESSION_COOKIE, create_session_token(user, administrator),
                max_age=session_lifetime_seconds(user, administrator))
@@ -819,6 +834,8 @@ app.include_router(applications.router)
 app.include_router(courses.router)
 app.include_router(admin.router)
 app.include_router(roles.router)
+app.include_router(key_requests.api_router)
+app.include_router(key_requests.page_router)
 
 
 if __name__ == "__main__":

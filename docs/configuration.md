@@ -164,6 +164,8 @@ Limits use the [limits](https://limits.readthedocs.io/) syntax, such as
 | `admin` | `120/minute` | Administration, per user. |
 | `course_join` | `10/minute` | Joining a course through its link, per user. |
 | `course_invite` | `10/minute` | Sending or resending course invitations, per teacher. |
+| `key_request_start` | `10/minute` | Starting an app's key hand-off (`POST /api/v1/key-requests`), per address. |
+| `key_request_poll` | `120/minute` | Polling a key hand-off, per address (each request also enforces its own 2-second interval). |
 | `token_validation` | `600/minute` | Validation API, per address; also its admission budget. |
 | `token_validation_exempt` | `[]` | Addresses or networks (for example the API gateway) exempt from validation limits. |
 

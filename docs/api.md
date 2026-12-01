@@ -186,6 +186,72 @@ values in a 15-minute, HttpOnly `token_prefill` cookie; after OAuth or local
 sign-in the dashboard opens filled in (a pending course join link goes first).
 It always redirects to this service's own `/dashboard`. Rate limit: pages.
 
+### Key hand-off for apps
+
+An app can get a new personal key without the user copying and pasting it,
+modelled on the OAuth device flow (RFC 8628): the app starts a request, the
+user approves it in the browser with one click, and the app collects the key
+by polling. The two API calls need no session and no CSRF token; the secret
+`request_id` is the only credential.
+
+**Start.** `POST /api/v1/key-requests`
+
+```json
+{"name": "Blablador for Mac (Studio)", "description": "API key for Blablador for Mac, made 2026-12-01", "days": 365, "return_url": "blablador://key"}
+```
+
+`name` is required (control and invisible characters removed, trimmed, cut to
+255; `422` if nothing is left), `description` optional (cut to 1000), `days`
+an optional whole number clamped to 1..`tokens.max_expiration_days`
+(default `tokens.default_expiration_days`). `return_url` is optional and kept
+only when it uses the `blablador:` scheme (letters, digits and `/._~-` only);
+anything else is ignored. Answer `201`:
+
+```json
+{"request_id": "<43 URL-safe characters>", "user_code": "WDJB-MJHT", "approve_url": "https://token.blablador.fz-juelich.de/key-requests/WDJB-MJHT", "expires_in": 600, "interval": 2}
+```
+
+The service stores only the SHA-256 of `request_id`. `user_code` has eight
+characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no 0/O, 1/I/L); the app
+shows it, and so does the approval page, so the user can check they match.
+Requests expire after 10 minutes.
+
+**Approve.** `approve_url` (`GET /key-requests/{user_code}`, any case, with or
+without the hyphen) needs a signed-in user; signed out, the code waits in a
+15-minute HttpOnly `key_request` cookie and the page opens again after sign-in.
+It shows the app's name, the code, the description and the expiry date, with
+**Approve** and **Deny** (plain forms, `POST /key-requests/{user_code}/approve`
+and `/deny`, each checking its `csrf_token` field). Approving creates a normal
+personal token exactly as the dashboard does (token limit, expiry rules,
+audit log) and keeps its value, encrypted with AES-GCM under a key derived
+from `app.secret_key`, only until the app collects it. The page then offers
+**Back to the app** when a `return_url` was given; that link never carries a
+secret.
+
+If the user already has active personal tokens with exactly the same name
+(the apps put the device in the name, so this means the same device set up
+again), the page lists them with a checkbox, ticked by default, to revoke
+them; they are revoked (audit-logged, `reason=replaced_by_key_request`) after
+the new token is created. The prefilled dashboard link shows the same notice,
+as information only.
+
+**Collect.** `POST /api/v1/key-requests/poll` with
+`{"request_id": "..."}`, at most every `interval` seconds:
+
+| Answer | Meaning |
+| --- | --- |
+| `200 {"status": "pending"}` | Not answered yet |
+| `200 {"status": "approved", "token": "blablador-...", "name": "...", "expires_at": "...+00:00"}` | Exactly once; the stored value is deleted as it is handed out |
+| `200 {"status": "denied"}` | The user pressed Deny |
+| `200 {"status": "expired"}` | Expired, already collected, or unknown |
+| `429` with `Retry-After: 2` | Polled faster than `interval` (or the address's poll budget is used up) |
+
+A key approved but not collected before the request expires is revoked and
+its encrypted value wiped. Requests are deleted a day after they expire.
+Rate limits per address: `rate_limits.key_request_start` (10/minute) and
+`rate_limits.key_request_poll` (120/minute); approving and denying count as
+token changes.
+
 ### Applications
 
 An application (a service, a CI job, a bot) has its own tokens, shared by the
@@ -324,6 +390,8 @@ usually controls a whole /64. All values are
 | Local password sign-in | 10/minute, and 5/minute and 30/hour per account | client address / account |
 | Token reads | 60/minute | user |
 | Token changes | 30/minute | user |
+| Starting an app's key request | 10/minute | client address |
+| Polling a key request | 120/minute (and one poll per 2 seconds per request) | client address |
 | Logout | 30/minute | user |
 | Account deletion | 5/minute | user |
 | Administration | 120/minute | user |

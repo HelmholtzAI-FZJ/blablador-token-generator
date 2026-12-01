@@ -139,6 +139,11 @@ class RateLimitConfig(SecurityConfigModel):
     course_join: str = "10/minute"
     # Sending or resending course invitations, per teacher.
     course_invite: str = "10/minute"
+    # The apps' key hand-off (/api/v1/key-requests), per client IP: starting
+    # a request, and polling for its answer (each request also enforces its
+    # own polling interval).
+    key_request_start: str = "10/minute"
+    key_request_poll: str = "120/minute"
     # Token validation, per client IP. Addresses or CIDRs listed in
     # token_validation_exempt (e.g. the API gateway) are not limited.
     token_validation: str = "600/minute"
@@ -147,7 +152,8 @@ class RateLimitConfig(SecurityConfigModel):
     @field_validator("pages", "oauth_callback", "local_login", "local_login_account",
                      "local_login_account_sustained",
                      "preauth", "tokens_read", "tokens_write", "session", "account_delete",
-                     "admin", "course_join", "course_invite", "token_validation")
+                     "admin", "course_join", "course_invite", "key_request_start", "key_request_poll",
+                     "token_validation")
     @classmethod
     def check_limit(cls, value: str) -> str:
         if parse(value).amount < 1:
