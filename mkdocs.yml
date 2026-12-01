@@ -41,6 +41,7 @@ nav:
   - Using the service:
       - User guide: user-guide.md
       - API reference: api.md
+      - Getting a key into your app: app-integration.md
   - Deployment:
       - Production checklist: deployment/checklist.md
       - Kubernetes (Helm): deployment/kubernetes.md

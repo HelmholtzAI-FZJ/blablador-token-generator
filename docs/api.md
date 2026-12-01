@@ -192,7 +192,8 @@ An app can get a new personal key without the user copying and pasting it,
 modelled on the OAuth device flow (RFC 8628): the app starts a request, the
 user approves it in the browser with one click, and the app collects the key
 by polling. The two API calls need no session and no CSRF token; the secret
-`request_id` is the only credential.
+`request_id` is the only credential. For a walkthrough with client code, see
+[Getting a key into your app](app-integration.md).
 
 **Start.** `POST /api/v1/key-requests`
 
