@@ -1,0 +1,47 @@
+name: Release PR lockfile
+
+# release-please bumps pyproject.toml, which makes uv.lock stale and fails the
+# lint job of the release pull request. uv rewrites uv.lock without comments,
+# so release-please cannot annotate it; refresh it here instead. Pushing with
+# RELEASE_PLEASE_TOKEN makes CI run on the new commit automatically (with the
+# default token GitHub asks a maintainer to approve the runs).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pr-lock-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  uv-lock:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.11.21"
+          enable-cache: false
+      - name: Refresh uv.lock for the new version
+        run: |
+          uv lock
+          if git diff --quiet -- uv.lock; then
+            echo "uv.lock is current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add uv.lock
+          git commit -m "chore: refresh uv.lock for the release"
+          git push

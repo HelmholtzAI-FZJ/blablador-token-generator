@@ -4,16 +4,6 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
-## [Unreleased]
-
-### Changed
-
-- Releases are prepared with `scripts/prepare_release.py`, which bumps the
-  version in `pyproject.toml`, `app/__init__.py`, the chart and `uv.lock`,
-  rewrites the top changelog section and opens the release pull request. The
-  `Tag release` workflow then tags the merge commit and starts the publish
-  workflow at that tag.
-
 ## [1.5.0] - 2026-11-30
 
 ### Added

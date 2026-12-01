@@ -277,7 +277,6 @@ token_generator/
 ├── tests/               # pytest suite
 ├── docs/, mkdocs.yml    # Documentation website (GitHub Pages)
 ├── helm/                # Helm chart, hardened datastore images, chart tests
-├── scripts/             # prepare_release.py: version bump and release PR
 ├── security_audit/      # October 2026 audit record
 ├── config.yaml          # Local configuration (NOT in git)
 ├── config.yaml.example  # Configuration template
@@ -342,8 +341,11 @@ See `tests/conftest.py` for available fixtures.
 
 ### Releasing
 
-Describe the change under `## [Unreleased]` in `CHANGELOG.md`, then run
-`uv run python scripts/prepare_release.py X.Y.Z`. It bumps `pyproject.toml`,
-`app/__init__.py`, the chart and `uv.lock`, and opens the `release: X.Y.Z` pull
-request; merging it makes `auto-tag.yml` tag the commit and start the release
-workflow that builds, scans and publishes the images and the chart.
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
+(`feat`, `fix`, `deps`, ...): release-please derives the next version from them,
+and pull requests are squash-merged, so the pull request title is the commit.
+release-please keeps a `chore: release X.Y.Z` pull request open that bumps
+`pyproject.toml`, `app/__init__.py`, the chart and `CHANGELOG.md`; the
+`Release PR lockfile` workflow refreshes `uv.lock`. Merging it tags the commit
+and starts the release workflow that builds, scans and publishes the images and
+the chart.
