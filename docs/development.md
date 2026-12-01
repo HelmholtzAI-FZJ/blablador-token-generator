@@ -94,6 +94,16 @@ buildkit, binfmt, the SBOM scanner), the Helm version and checksum, or the
 kubeconform digest: update those by hand, for example when a release scans
 with an outdated Trivy.
 
+## Pull requests
+
+Squash merging makes the pull request title the commit message, so it must be
+a [Conventional Commit](https://www.conventionalcommits.org/), for example
+`feat(courses): single-use invitations` or `fix(tokens): keep revocation
+evidence`. The `PR title` workflow checks it on every pull request and checks
+it again when the title is edited. It accepts the types the release notes and
+version bumps understand: `feat`, `fix`, `deps`, `perf`, `revert`, `security`,
+`docs`, `chore`, `ci`, `build`, `refactor`, `test` and `style`.
+
 ## Releases
 
 Conventional commit messages decide the next version: `feat` bumps the minor,

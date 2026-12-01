@@ -343,7 +343,8 @@ See `tests/conftest.py` for available fixtures.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
 (`feat`, `fix`, `deps`, ...): release-please derives the next version from them,
-and pull requests are squash-merged, so the pull request title is the commit.
+and pull requests are squash-merged, so the pull request title is the commit;
+the `PR title` workflow rejects a title that is not a Conventional Commit.
 release-please keeps a `chore: release X.Y.Z` pull request open that bumps
 `pyproject.toml`, `app/__init__.py`, the chart and `CHANGELOG.md`; the
 `Release PR lockfile` workflow refreshes `uv.lock`. Merging it tags the commit
