@@ -126,9 +126,10 @@ check it.
 
 One-time setup: create a fine-grained personal access token with contents and
 pull requests write and store it as the `RELEASE_PLEASE_TOKEN` secret. Without
-the token the workflow falls back to `GITHUB_TOKEN`: GitHub then asks a
-maintainer to approve the release pull request's runs, and the tag is started
-with `gh workflow run release.yml --ref vX.Y.Z` instead of by the tag push.
+it the workflow fails on purpose: a release pull request created with
+`GITHUB_TOKEN` starts no workflow runs, so its required checks never report and
+it could never merge. The tag pushed with the token starts the release workflow
+by itself.
 
 To publish a tag again, dispatch the workflow on it:
 

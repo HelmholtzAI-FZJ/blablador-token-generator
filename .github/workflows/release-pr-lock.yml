@@ -3,8 +3,8 @@ name: Release PR lockfile
 # release-please bumps pyproject.toml, which makes uv.lock stale and fails the
 # lint job of the release pull request. uv rewrites uv.lock without comments,
 # so release-please cannot annotate it; refresh it here instead. Pushing with
-# RELEASE_PLEASE_TOKEN makes CI run on the new commit automatically (with the
-# default token GitHub asks a maintainer to approve the runs).
+# RELEASE_PLEASE_TOKEN makes CI run on the new commit automatically (a push
+# made with GITHUB_TOKEN starts no workflow runs at all).
 
 on:
   pull_request:
