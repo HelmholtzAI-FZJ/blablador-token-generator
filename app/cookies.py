@@ -21,6 +21,8 @@ OAUTH_STATE_COOKIE = cookie_name("oauth_state")
 OAUTH_VERIFIER_COOKIE = cookie_name("oauth_verifier")
 # A course join link opened before signing in, resumed after sign-in.
 COURSE_JOIN_COOKIE = cookie_name("course_join")
+# A prefilled token form (/tokens/new) opened before signing in.
+TOKEN_PREFILL_COOKIE = cookie_name("token_prefill")
 
 
 def set_cookie(response: Response, name: str, value: str, max_age: int | None = None) -> None:

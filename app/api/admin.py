@@ -56,6 +56,7 @@ class AdminTokenResponse(BaseModel):
     once their account is deleted)."""
     id: str
     name: str
+    description: str | None = None
     user_id: str | None = None
     user_email: str | None = None
     user_name: str | None = None
@@ -177,6 +178,7 @@ async def list_all_tokens(
         AdminTokenResponse(
             id=t.id,
             name=t.name,
+            description=t.description,
             user_id=t.reported_user.id if t.reported_user else None,
             user_email=t.reported_user.email if t.reported_user else None,
             user_name=t.reported_user.name if t.reported_user else None,

@@ -48,6 +48,8 @@
         }
         .card h2 { margin-bottom: 1rem; color: #2c3e50; }
         .form-group { margin-bottom: 1rem; }
+        .prefill-note { background: #eaf4fc; border-left: 4px solid #3498db; padding: 0.75rem 1rem; border-radius: 4px; margin-bottom: 1rem; }
+        .token-description { font-size: 0.85rem; overflow-wrap: anywhere; }
         .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
         .form-group input, .form-group select, .form-group textarea {
             width: 100%;
@@ -165,10 +167,19 @@
         <div id="tokens-tab" class="tab-content active">
         <div class="card">
             <h2>Create New Token</h2>
+            {% if token_prefill %}
+            <div id="tokenPrefill" class="prefill-note" role="status" hidden
+                 data-name="{{ token_prefill.name }}" data-description="{{ token_prefill.description }}"
+                 data-days="{{ token_prefill.days }}">Ready to create a token{% if token_prefill.name %} for <strong>{{ token_prefill.name }}</strong>{% endif %}: check the details and press <strong>Create Token</strong>, then copy the token into the app.</div>
+            {% endif %}
             <form id="createTokenForm">
                 <div class="form-group">
                     <label for="tokenName">Token Name</label>
-                    <input type="text" id="tokenName" name="name" placeholder="e.g., My Application" required>
+                    <input type="text" id="tokenName" name="name" placeholder="e.g., My Application" maxlength="255" required>
+                </div>
+                <div class="form-group">
+                    <label for="tokenDescription">Description (optional)</label>
+                    <input type="text" id="tokenDescription" name="description" maxlength="1000" placeholder="e.g., Blablador app on my laptop">
                 </div>
                 <div class="form-group">
                     <label for="tokenOwner">Belongs to</label>
@@ -221,7 +232,7 @@
                 <tbody>
                     {% for token in tokens %}
                     <tr data-token-id="{{ token.id }}" data-created="{{ token.created_at|utc_iso }}" data-expires="{{ token.expires_at|utc_iso }}">
-                        <td>{{ token.name }}</td>
+                        <td>{{ token.name }}{% if token.description %}<div class="token-description muted">{{ token.description }}</div>{% endif %}</td>
                         <td>{% if token.application %}<span class="app-badge">{{ token.application.name }}</span>{% elif token.course %}<span class="app-badge">Course: {{ token.course.name }}</span>{% else %}<span class="muted">Personal</span>{% endif %}</td>
                         <td class="datetime" data-utc="{{ token.created_at|utc_iso }}"></td>
                         <td class="datetime" data-utc="{{ token.last_used_at|utc_iso }}">{{ token.last_used_at.strftime('%Y-%m-%d %H:%M') if token.last_used_at else 'Never' }}</td>

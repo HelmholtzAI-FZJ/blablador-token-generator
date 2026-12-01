@@ -153,8 +153,8 @@ they answer `401`.
 
 | Method and path | Body | Result |
 | --- | --- | --- |
-| `GET /tokens` | | Your tokens and those of your applications: `id`, `name`, `created_at`, `expires_at`, `last_used_at`, `revoked`, `application_id` |
-| `POST /tokens` | `{"name": "...", "expires_in_days": 90}` or `{"name": "...", "expires_at": "<ISO 8601>"}` | The new token **including its value** (`token`), shown only now |
+| `GET /tokens` | | Your tokens and those of your applications: `id`, `name`, `description`, `created_at`, `expires_at`, `last_used_at`, `revoked`, `application_id` |
+| `POST /tokens` | `{"name": "...", "expires_in_days": 90}` or `{"name": "...", "expires_at": "<ISO 8601>"}`; optional `"description"` (up to 1000 characters, no control or invisible formatting characters; blank means none) | The new token **including its value** (`token`), shown only now |
 | `POST /tokens/{id}/renew` | optional `expires_in_days` or `expires_at` | New expiry; the value is unchanged. Without a body the original lifetime is applied again |
 | `POST /tokens/{id}/rotate` | optional `expires_in_days` or `expires_at` | A new value (`token`); the old value stops working. Keeps the expiry unless given |
 | `DELETE /tokens/{id}` | | Revokes the token |
@@ -162,6 +162,29 @@ they answer `401`.
 | `POST /tokens/revoke-all` | `?include_applications=true` (optional) | Revokes all your personal tokens and ends all your sessions; with `include_applications`, also every token of your applications (shared with their other members). Returns `tokens_revoked` and `application_tokens_active` (application tokens still working) |
 | `POST /account/delete` | | Deletes your account and its tokens; it cannot sign in again until an administrator restores it |
 | `POST /logout` | | Ends the session (`503` if the revocation could not be stored) |
+
+### Prefilled token link
+
+`GET /tokens/new?name=<text>&description=<text>&days=<n>` opens the dashboard
+with the **Create New Token** form filled in, so an app can send people
+straight to it:
+
+```text
+https://token.blablador.fz-juelich.de/tokens/new?name=Blablador%20app&description=On%20my%20laptop&days=365
+```
+
+All parameters are optional and URL-encoded. `name` is cut to 255 characters
+and `description` to 1000, both with control and invisible formatting
+characters removed; `days` (the expiry, counted from today) is clamped to
+1..`tokens.max_expiration_days`, and anything that is not a whole number means
+`tokens.default_expiration_days`. Other parameters are ignored.
+
+The link creates nothing: it answers `303` to `/dashboard` with the values,
+where the user still presses **Create Token** (the usual CSRF-protected
+`POST /tokens`). Signed out, it answers `303` to the sign-in page and keeps the
+values in a 15-minute, HttpOnly `token_prefill` cookie; after OAuth or local
+sign-in the dashboard opens filled in (a pending course join link goes first).
+It always redirects to this service's own `/dashboard`. Rate limit: pages.
 
 ### Applications
 

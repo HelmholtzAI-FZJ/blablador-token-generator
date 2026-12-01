@@ -174,7 +174,7 @@
                     <tbody>
                         {% for item in tokens_with_users %}
                         <tr>
-                            <td>{{ item.token.name }}</td>
+                            <td>{{ item.token.name }}{% if item.token.description %}<div class="muted" style="font-size: 0.85rem; overflow-wrap: anywhere;">{{ item.token.description }}</div>{% endif %}</td>
                             <td>{{ item.token.application.name if item.token.application else '—' }}</td>
                             <td>{{ item.user.name if item.user else 'Unknown' }}</td>
                             <td>{{ item.user.email if item.user else 'Unknown' }}</td>
