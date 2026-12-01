@@ -185,6 +185,58 @@ func getKey(name: String) async throws -> String? {
 }
 ```
 
+## Example: Rust
+
+Condensed from the Blablador desktop app and the `bla` command line, which
+share the parsing in `shared/src/handoff.rs` and send it with their own HTTP
+client. This version uses `ureq` 2 and `serde_json`:
+
+```rust
+use serde_json::{json, Value};
+use std::time::{Duration, Instant};
+
+const BASE: &str = "https://token.blablador.fz-juelich.de";
+
+fn post(url: &str, body: Value) -> Result<(u16, Value), String> {
+    let request = ureq::post(url).timeout(Duration::from_secs(15));
+    let (status, text) = match request.send_json(body) {
+        Ok(r) => (r.status(), r.into_string().unwrap_or_default()),
+        Err(ureq::Error::Status(code, r)) => (code, r.into_string().unwrap_or_default()),
+        Err(e) => return Err(e.to_string()),
+    };
+    Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+}
+
+/// Returns the key, or None when the user denied, the request expired, or the service was unreachable.
+fn get_key(name: &str) -> Option<String> {
+    let (status, started) = post(&format!("{BASE}/api/v1/key-requests"),
+                                 json!({"name": name, "days": 365})).ok()?;
+    if !(200..300).contains(&status) {
+        return None; // 404/405: an older service; fall back to the dashboard
+    }
+    let request_id = started["request_id"].as_str()?.to_string();
+    let approve_url = started["approve_url"].as_str()?;
+    eprintln!("Check that your browser shows {}, then press Approve:\n  {approve_url}",
+              started["user_code"].as_str()?);
+    let _ = open::that(approve_url); // the `open` crate; printing the link is enough over SSH
+
+    let mut interval = started["interval"].as_u64().unwrap_or(2).clamp(1, 60);
+    let deadline = Instant::now() + Duration::from_secs(started["expires_in"].as_u64().unwrap_or(600) + 30);
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_secs(interval));
+        let Ok((status, answer)) = post(&format!("{BASE}/api/v1/key-requests/poll"),
+                                        json!({"request_id": request_id})) else { continue };
+        match (status, answer["status"].as_str()) {
+            (429, _) => interval = (interval * 2).min(60), // polled too fast: keep the slower pace
+            (200, Some("approved")) => return answer["token"].as_str().map(str::to_string),
+            (200, Some("denied" | "expired")) => return None,
+            _ => {} // pending, 5xx or a broken answer: try again at the next interval
+        }
+    }
+    None
+}
+```
+
 ## Checklist
 
 - Put the device in `name`, and keep it the same when the same device asks
