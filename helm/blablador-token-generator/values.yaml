@@ -236,6 +236,8 @@ config:
     admin: 120/minute
     course_join: 10/minute
     course_invite: 10/minute
+    key_request_start: 10/minute
+    key_request_poll: 120/minute
     token_validation: 600/minute
     token_validation_exempt: []
     preauth: 240/minute
@@ -248,6 +250,8 @@ config:
   admin_panel:
     token_page_size: 100
     token_search_page_size: 50
+  roles:
+    max_roles: 50
   smtp:
     enabled: false
     host: ''

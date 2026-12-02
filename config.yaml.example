@@ -113,6 +113,9 @@ rate_limits:
   course_join: "10/minute"
   # Sending or resending course invitations, per teacher.
   course_invite: "10/minute"
+  # The apps' key hand-off, per client IP: starting a request and polling it.
+  key_request_start: "10/minute"
+  key_request_poll: "120/minute"
   # POST /api/v1/auth/validate, per client IP. List the API gateway's
   # addresses or CIDRs in token_validation_exempt so its traffic is never limited.
   token_validation: "600/minute"
@@ -172,6 +175,11 @@ admin_panel:
   token_page_size: 100
   # Matches per page in the admin token search (10-500).
   token_search_page_size: 50
+
+roles:
+  # Roles administrators may define in the admin panel (Roles tab), beyond
+  # the built-in admin and teacher (1-1000).
+  max_roles: 50
 
 smtp:
   # Email the administrators when an application loses its last owner.

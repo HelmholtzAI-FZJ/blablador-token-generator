@@ -84,6 +84,24 @@ async def lift_deletions_for_email(db: AsyncSession, email: str) -> None:
     )
 
 
+async def lift_oauth_deletions_for_email(db: AsyncSession, email: str) -> int:
+    """An administrator restoring deleted OAuth accounts by the email they
+    had when deleted. Unblocking, unlike blocking, may go by email: it only
+    lets the matching subjects sign in again, as new, empty accounts."""
+    result = await db.execute(
+        delete(DeletedUser).where(
+            DeletedUser.unity_id_hash.isnot(None),
+            DeletedUser.email_hash == _email_hash(email),
+        )
+    )
+    return result.rowcount
+
+
+def email_reference(email: str) -> str:
+    """Audit reference for a restoration by email (no plaintext email)."""
+    return "email:" + _email_hash(email)[:16]
+
+
 async def lift_deletions_for_subject(db: AsyncSession, subject: str) -> int:
     result = await db.execute(
         delete(DeletedUser).where(DeletedUser.unity_id_hash == _subject_hash(subject))

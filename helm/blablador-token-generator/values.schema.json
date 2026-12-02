@@ -346,6 +346,12 @@
             },
             "course_invite": {
               "type": "string"
+            },
+            "key_request_start": {
+              "type": "string"
+            },
+            "key_request_poll": {
+              "type": "string"
             }
           },
           "type": "object"
@@ -379,6 +385,17 @@
             "token_search_page_size": {
               "maximum": 500,
               "minimum": 10,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "roles": {
+          "additionalProperties": false,
+          "properties": {
+            "max_roles": {
+              "maximum": 1000,
+              "minimum": 1,
               "type": "integer"
             }
           },

@@ -112,6 +112,22 @@ function toLocalDate(utcStr) {
         });
     };
     
+    // A /tokens/new link: fill the form in, but leave pressing Create to the user.
+    const prefill = document.getElementById('tokenPrefill');
+    if (prefill) {
+        document.getElementById('tokenName').value = prefill.dataset.name || '';
+        document.getElementById('tokenDescription').value = prefill.dataset.description || '';
+        const days = Math.min(Math.max(parseInt(prefill.dataset.days, 10) || tokenPolicy.defaultExpirationDays, 1), tokenPolicy.maxExpirationDays);
+        const now = new Date();
+        const expires = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+        hiddenInput.value = expires.getFullYear() + '-' + String(expires.getMonth() + 1).padStart(2, '0') + '-' + String(expires.getDate()).padStart(2, '0');
+        displayInput.value = expires.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+        prefill.hidden = false;
+        history.replaceState(null, '', '/dashboard');
+        prefill.scrollIntoView({block: 'center'});
+        document.getElementById('tokenName').focus({preventScroll: true});
+    }
+
     const showCalendar = (date) => {
         const rect = displayInput.getBoundingClientRect();
         pickerContainer.style.top = (rect.bottom + window.scrollY + 5) + 'px';
@@ -266,8 +282,10 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
     e.preventDefault();
     const formData = new FormData(e.target);
     const expiresAtRaw = document.getElementById('expiresAtRaw').value;
+    const description = (formData.get('description') || '').trim();
     const data = {
         name: formData.get('name'),
+        description: description || null,
         expires_at: expiresAtRaw ? new Date(expiresAtRaw + 'T00:00:00').toISOString() : null
     };
     const ownerSelect = document.getElementById('tokenOwner');
@@ -291,6 +309,8 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
         document.getElementById('newTokenDisplay').style.display = 'block';
         document.querySelector('#newTokenDisplay .token-alert').scrollIntoView({behavior: 'smooth', block: 'center'});
         e.target.reset();
+        const prefillNote = document.getElementById('tokenPrefill');
+        if (prefillNote) prefillNote.hidden = true;
         
         // Add new token to the table
         const emptyMsg = document.querySelector('.empty');
@@ -330,7 +350,7 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
         newRow.dataset.created = result.created_at;
         newRow.dataset.expires = result.expires_at;
         newRow.innerHTML = `
-            <td>${escapeHtml(result.name)}</td>
+            <td>${escapeHtml(result.name)}${result.description ? `<div class="token-description muted">${escapeHtml(result.description)}</div>` : ''}</td>
             <td>${applicationId ? `<span class="app-badge">${escapeHtml(applicationName)}</span>` : '<span class="muted">Personal</span>'}</td>
             <td class="datetime" data-utc="${now}"></td>
             <td class="datetime">Never</td>

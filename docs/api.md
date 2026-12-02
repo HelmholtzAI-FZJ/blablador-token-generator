@@ -37,7 +37,9 @@ case-insensitive; no request body is needed and no CSRF token is involved.
       "expires_at": "2027-01-14T21:25:02.399003+00:00",
       "error": null,
       "token_type": "application",
-      "user": {"id": "0b9a2c1e-5f8d-4c55-9a4e-2c8f0f5b7e11", "email": "a.user@example.org", "name": "A. User"},
+      "user": {"id": "0b9a2c1e-5f8d-4c55-9a4e-2c8f0f5b7e11", "email": "a.user@example.org", "name": "A. User",
+               "course_user": false, "roles": ["teacher", "operator"],
+               "can_administer": false, "can_teach": true},
       "application": {"id": "7d4e0a52-2b1f-4f3a-8c61-0e9d3b6a2f40", "name": "Nightly evaluation"}
     }
     ```
@@ -50,7 +52,12 @@ case-insensitive; no request body is needed and no CSRF token is involved.
     `token_type` is `personal`, `application` or `course`; `user` is the
     token's owner (for an application token, the member who created it, or
     `null` with `user_id` once their account is deleted) and `application` is
-    `null` for personal tokens.
+    `null` for personal tokens. `user.roles` lists every role the user holds:
+    the built-in `admin` and `teacher` first, then roles defined in the admin
+    panel, by name (empty when none). `user.can_administer` and
+    `user.can_teach` say whether any of those roles lets the user administer
+    or run courses; check these rather than role names, since a defined role
+    can grant either.
 
     A course token (`blablador-course-…`) adds `course` with its `id`,
     `name`, `starts_at`, `ends_at` and `student_id`. A token mailed to an
@@ -134,7 +141,7 @@ Authorization: Bearer blablador-6f1c…
 ```
 
 Returns `email` (at the top level, as in the validation response; `null`
-for application tokens), `user` (`id`, `email`, `name`, `course_user`),
+for application tokens), `user` (`id`, `email`, `name`, `course_user`, `roles`, `can_administer`, `can_teach`),
 `token_type`, `application` and `course`, as in the validation response, or `401` for a missing, revoked or expired token.
 
 ## Token management
@@ -146,8 +153,8 @@ they answer `401`.
 
 | Method and path | Body | Result |
 | --- | --- | --- |
-| `GET /tokens` | | Your tokens and those of your applications: `id`, `name`, `created_at`, `expires_at`, `last_used_at`, `revoked`, `application_id` |
-| `POST /tokens` | `{"name": "...", "expires_in_days": 90}` or `{"name": "...", "expires_at": "<ISO 8601>"}` | The new token **including its value** (`token`), shown only now |
+| `GET /tokens` | | Your tokens and those of your applications: `id`, `name`, `description`, `created_at`, `expires_at`, `last_used_at`, `revoked`, `application_id` |
+| `POST /tokens` | `{"name": "...", "expires_in_days": 90}` or `{"name": "...", "expires_at": "<ISO 8601>"}`; optional `"description"` (up to 1000 characters, no control or invisible formatting characters; blank means none) | The new token **including its value** (`token`), shown only now |
 | `POST /tokens/{id}/renew` | optional `expires_in_days` or `expires_at` | New expiry; the value is unchanged. Without a body the original lifetime is applied again |
 | `POST /tokens/{id}/rotate` | optional `expires_in_days` or `expires_at` | A new value (`token`); the old value stops working. Keeps the expiry unless given |
 | `DELETE /tokens/{id}` | | Revokes the token |
@@ -155,6 +162,96 @@ they answer `401`.
 | `POST /tokens/revoke-all` | `?include_applications=true` (optional) | Revokes all your personal tokens and ends all your sessions; with `include_applications`, also every token of your applications (shared with their other members). Returns `tokens_revoked` and `application_tokens_active` (application tokens still working) |
 | `POST /account/delete` | | Deletes your account and its tokens; it cannot sign in again until an administrator restores it |
 | `POST /logout` | | Ends the session (`503` if the revocation could not be stored) |
+
+### Prefilled token link
+
+`GET /tokens/new?name=<text>&description=<text>&days=<n>` opens the dashboard
+with the **Create New Token** form filled in, so an app can send people
+straight to it:
+
+```text
+https://token.blablador.fz-juelich.de/tokens/new?name=Blablador%20app&description=On%20my%20laptop&days=365
+```
+
+All parameters are optional and URL-encoded. `name` is cut to 255 characters
+and `description` to 1000, both with control and invisible formatting
+characters removed; `days` (the expiry, counted from today) is clamped to
+1..`tokens.max_expiration_days`, and anything that is not a whole number means
+`tokens.default_expiration_days`. Other parameters are ignored.
+
+The link creates nothing: it answers `303` to `/dashboard` with the values,
+where the user still presses **Create Token** (the usual CSRF-protected
+`POST /tokens`). Signed out, it answers `303` to the sign-in page and keeps the
+values in a 15-minute, HttpOnly `token_prefill` cookie; after OAuth or local
+sign-in the dashboard opens filled in (a pending course join link goes first).
+It always redirects to this service's own `/dashboard`. Rate limit: pages.
+
+### Key hand-off for apps
+
+An app can get a new personal key without the user copying and pasting it,
+modelled on the OAuth device flow (RFC 8628): the app starts a request, the
+user approves it in the browser with one click, and the app collects the key
+by polling. The two API calls need no session and no CSRF token; the secret
+`request_id` is the only credential. For a walkthrough with client code, see
+[Getting a key into your app](app-integration.md).
+
+**Start.** `POST /api/v1/key-requests`
+
+```json
+{"name": "Blablador for Mac (Studio)", "description": "API key for Blablador for Mac, made 2026-12-01", "days": 365, "return_url": "blablador://key"}
+```
+
+`name` is required (control and invisible characters removed, trimmed, cut to
+255; `422` if nothing is left), `description` optional (cut to 1000), `days`
+an optional whole number clamped to 1..`tokens.max_expiration_days`
+(default `tokens.default_expiration_days`). `return_url` is optional and kept
+only when it uses the `blablador:` scheme (letters, digits and `/._~-` only);
+anything else is ignored. Answer `201`:
+
+```json
+{"request_id": "<43 URL-safe characters>", "user_code": "WDJB-MJHT", "approve_url": "https://token.blablador.fz-juelich.de/key-requests/WDJB-MJHT", "expires_in": 600, "interval": 2}
+```
+
+The service stores only the SHA-256 of `request_id`. `user_code` has eight
+characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no 0/O, 1/I/L); the app
+shows it, and so does the approval page, so the user can check they match.
+Requests expire after 10 minutes.
+
+**Approve.** `approve_url` (`GET /key-requests/{user_code}`, any case, with or
+without the hyphen) needs a signed-in user; signed out, the code waits in a
+15-minute HttpOnly `key_request` cookie and the page opens again after sign-in.
+It shows the app's name, the code, the description and the expiry date, with
+**Approve** and **Deny** (plain forms, `POST /key-requests/{user_code}/approve`
+and `/deny`, each checking its `csrf_token` field). Approving creates a normal
+personal token exactly as the dashboard does (token limit, expiry rules,
+audit log) and keeps its value, encrypted with AES-GCM under a key derived
+from `app.secret_key`, only until the app collects it. The page then offers
+**Back to the app** when a `return_url` was given; that link never carries a
+secret.
+
+If the user already has active personal tokens with exactly the same name
+(the apps put the device in the name, so this means the same device set up
+again), the page lists them with a checkbox, ticked by default, to revoke
+them; they are revoked (audit-logged, `reason=replaced_by_key_request`) after
+the new token is created. The prefilled dashboard link shows the same notice,
+as information only.
+
+**Collect.** `POST /api/v1/key-requests/poll` with
+`{"request_id": "..."}`, at most every `interval` seconds:
+
+| Answer | Meaning |
+| --- | --- |
+| `200 {"status": "pending"}` | Not answered yet |
+| `200 {"status": "approved", "token": "blablador-...", "name": "...", "expires_at": "...+00:00"}` | Exactly once; the stored value is deleted as it is handed out |
+| `200 {"status": "denied"}` | The user pressed Deny |
+| `200 {"status": "expired"}` | Expired, already collected, or unknown |
+| `429` with `Retry-After: 2` | Polled faster than `interval` (or the address's poll budget is used up) |
+
+A key approved but not collected before the request expires is revoked and
+its encrypted value wiped. Requests are deleted a day after they expire.
+Rate limits per address: `rate_limits.key_request_start` (10/minute) and
+`rate_limits.key_request_poll` (120/minute); approving and denying count as
+token changes.
 
 ### Applications
 
@@ -253,12 +350,17 @@ Administrator session plus `X-CSRF-Token`, as above. Lists are paged with
 | `GET /api/admin/courses/{id}/seats` | | Everyone with a seat in a course, as teachers see it |
 | `GET /api/admin/courses/{id}/invitations` | | A course's invitations as teachers see them, plus `link` for unused ones when `courses.admin_can_view_invitation_links` is on (testing) |
 | `DELETE /api/admin/courses/{id}` | | Deletes any course, running or not, with its tokens, students and invitations |
-| `GET /api/admin/users` | | Optional `q` matches part of the email, name or OAuth subject, ignoring case. Accounts: `id`, `email`, `name`, `is_admin`, `is_teacher`, `teacher_requested_at` (when the user asked for the teacher role; cleared when it is granted or declined), `is_course_user` (created by a course invitation; cannot sign in, and cannot be given a password, admin or teacher role), `created_at`, `unity_id` (OAuth subject), `has_password` |
+| `GET /api/admin/users` | | Optional `q` matches part of the email, name or OAuth subject, ignoring case. Accounts: `id`, `email`, `name`, `is_admin`, `is_teacher` (the built-in roles), `teacher_requested_at` (when the user asked for the teacher role; cleared when it is granted or declined), `roles` (every role held, built-in first), `can_administer` and `can_teach` (from a built-in or defined role), `is_course_user` (created by a course invitation; cannot sign in, and cannot be given a password or a role), `created_at`, `unity_id` (OAuth subject), `has_password` |
 | `POST /api/admin/users` | `{"email", "name", "password", "is_admin"}` | Creates a **local** password account |
 | `PATCH /api/admin/users/{id}` | any of `name`, `password` (local accounts only), `is_admin`, `is_teacher`, `teacher_requested` (only `false`) | Updates the account; a password or admin role change ends its sessions; removing `is_teacher` closes the teacher's active courses. `teacher_requested: false` declines an open teacher-role request without mailing the user; setting `is_teacher: true` grants the role and mails the user |
+| `PUT /api/admin/users/{id}/roles` | `{"roles": ["admin", "operator", ...]}` | Replaces every role the account holds, built-in and defined; same effects as `PATCH` on a change of administration or teaching |
+| `GET /api/admin/roles` | | The built-in roles (`admin`, `teacher`; `id` is the name), then the defined ones: `id`, `name`, `description`, `grants_admin`, `grants_teaching`, `builtin`, `user_count`, `created_at` |
+| `POST /api/admin/roles` | `{"name", "description", "grants_admin", "grants_teaching"}` | Defines a role; names are lowercase slugs, at most `roles.max_roles` roles |
+| `PATCH /api/admin/roles/{id}` | any of `name`, `description`, `grants_admin`, `grants_teaching` | Changes a defined role; applies to everyone holding it |
+| `DELETE /api/admin/roles/{id}` | | Deletes a defined role and takes it from everyone holding it |
 | `DELETE /api/admin/users/{id}` | | Deletes the account and its tokens and blocks it from signing in again |
 | `POST /api/admin/users/{id}/revoke-credentials` | | Revokes all of the account's tokens and ends its sessions |
-| `POST /api/admin/users/restore-oauth` | `{"subject": "<exact OAuth subject>"}` | Lets a deleted OAuth account sign in again (as a new, empty account) |
+| `POST /api/admin/users/restore-oauth` | `{"email": "<email when deleted>"}` or `{"subject": "<exact OAuth subject>"}` | Lets deleted OAuth accounts sign in again (as new, empty accounts). By email it lifts every deleted OAuth account that had the address and answers 404 if none did; `deletions_lifted` gives the number |
 
 The last remaining administrator cannot be demoted or deleted. New and reset
 passwords need at least 15 characters, at most 72 bytes, and must not be on
@@ -289,6 +391,8 @@ usually controls a whole /64. All values are
 | Local password sign-in | 10/minute, and 5/minute and 30/hour per account | client address / account |
 | Token reads | 60/minute | user |
 | Token changes | 30/minute | user |
+| Starting an app's key request | 10/minute | client address |
+| Polling a key request | 120/minute (and one poll per 2 seconds per request) | client address |
 | Logout | 30/minute | user |
 | Account deletion | 5/minute | user |
 | Administration | 120/minute | user |

@@ -9,6 +9,7 @@ from sqlalchemy.orm import joinedload
 from pydantic import BaseModel, Field, StrictBool, field_validator
 from app.database import get_db
 from app.models import Course, CourseInvitation, CourseSeat, Token, User
+from app.roles import can_teach
 from app.auth import generate_token, get_current_user, hash_token
 from app.api.applications import email_address
 from app.api.tokens import TOKEN_READ_LIMIT, TOKEN_WRITE_LIMIT, lock_token_owner
@@ -175,7 +176,7 @@ async def create_course(
     db: AsyncSession = Depends(get_db),
 ) -> CourseWithLinkResponse:
     user = await lock_token_owner(request, user, db)
-    if not user.is_teacher:
+    if not await can_teach(db, user):
         raise HTTPException(status_code=403, detail="Only teachers can create courses; ask an administrator")
     if not body.accept_terms:
         raise HTTPException(status_code=400, detail="Accept the course terms to create a course")
@@ -221,7 +222,7 @@ async def request_teacher_role(
     if not get_config().courses.allow_teacher_requests:
         raise HTTPException(status_code=404, detail="Teacher role requests are not enabled")
     user = await lock_token_owner(request, user, db)
-    if user.is_teacher:
+    if await can_teach(db, user):
         raise HTTPException(status_code=409, detail="You already have the teacher role")
     if user.is_course_user:
         raise HTTPException(status_code=403, detail="Sign in with your own account to request the teacher role")
@@ -745,7 +746,7 @@ def send_invitation(course: Course, teacher: User, invitation: CourseInvitation,
 
 async def active_teacher_course(request: Request, course_id: str, user: User, db: AsyncSession):
     user = await lock_token_owner(request, user, db)
-    if not user.is_teacher:
+    if not await can_teach(db, user):
         raise HTTPException(status_code=403, detail="Only teachers can send invitations")
     course = await teacher_course(course_id, user, db, lock=True)
     if not is_active(course):

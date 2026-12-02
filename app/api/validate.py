@@ -9,6 +9,7 @@ import logging as _logging
 from app.database import get_db
 from app.config import get_config
 from app.models import Course, Token, User
+from app.roles import access_from, roles_of
 from app.tombstones import is_user_deleted
 from app.auth import COURSE_TOKEN_MARKER, hash_token
 from app.rate_limit import limiter, RATE_LIMITS, is_token_validation_exempt
@@ -26,6 +27,11 @@ class UserInfo(BaseModel):
     # Created by a mailed course invitation: known only by a mailbox, not
     # by the identity provider.
     course_user: bool = False
+    # Every role held, built-in (admin, teacher) first, then defined ones.
+    roles: list[str] = []
+    # Permissions from a built-in or defined role.
+    can_administer: bool = False
+    can_teach: bool = False
 
 
 class ApplicationInfo(BaseModel):
@@ -200,7 +206,8 @@ async def authenticate_api_token(
 
     result = await db.execute(
         select(Token)
-        .options(joinedload(Token.user), joinedload(Token.application), joinedload(Token.created_by),
+        .options(joinedload(Token.user).selectinload(User.roles), joinedload(Token.application),
+                 joinedload(Token.created_by).selectinload(User.roles),
                  joinedload(Token.course), joinedload(Token.course_invitation))
         .where(
             Token.token_hash == token_hash,
@@ -297,7 +304,10 @@ async def count_course_token_use(token_id: str, token_hash: str, now: datetime, 
 def user_info(user: User | None) -> UserInfo | None:
     if user is None:
         return None
-    return UserInfo(id=user.id, email=user.email, name=user.name, course_user=bool(user.is_course_user))
+    access = access_from(user, user.roles)
+    return UserInfo(id=user.id, email=user.email, name=user.name, course_user=bool(user.is_course_user),
+                    roles=roles_of(user, user.roles),
+                    can_administer=access.admin, can_teach=access.teach)
 
 
 def application_info(token: Token) -> ApplicationInfo | None:

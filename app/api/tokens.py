@@ -47,6 +47,10 @@ async def manageable_token(token_id: str, user: User, db: AsyncSession, lock: bo
     return token
 
 
+TOKEN_NAME_MAX_LENGTH = 255
+TOKEN_DESCRIPTION_MAX_LENGTH = 1000
+
+
 class TokenExpirationRequest(BaseModel):
     expires_in_days: int | None = Field(None, ge=1, le=365)
     expires_at: datetime | None = None
@@ -69,7 +73,13 @@ class TokenExpirationRequest(BaseModel):
 
 
 class CreateTokenRequest(TokenExpirationRequest):
-    name: Annotated[str, Field(min_length=1, max_length=255), DisplayText]
+    name: Annotated[str, Field(min_length=1, max_length=TOKEN_NAME_MAX_LENGTH), DisplayText]
+    description: Annotated[str | None, Field(max_length=TOKEN_DESCRIPTION_MAX_LENGTH), DisplayText] = None
+
+    @field_validator("description")
+    @classmethod
+    def empty_description_is_none(cls, value: str | None) -> str | None:
+        return value if value and value.strip() else None
 
 
 def check_expiration(expires_at: datetime) -> None:
@@ -87,6 +97,7 @@ def check_expiration(expires_at: datetime) -> None:
 class TokenResponse(BaseModel):
     id: str
     name: str
+    description: str | None = None
     created_at: str
     expires_at: str | None = None
     last_used_at: str | None = None
@@ -99,6 +110,7 @@ class TokenResponse(BaseModel):
         return cls(
             id=token.id,
             name=token.name,
+            description=token.description,
             created_at=isoformat_utc(token.created_at),
             expires_at=isoformat_utc(token.expires_at),
             last_used_at=isoformat_utc(token.last_used_at),
@@ -111,6 +123,7 @@ class TokenResponse(BaseModel):
 class TokenWithValueResponse(BaseModel):
     id: str
     name: str
+    description: str | None = None
     token: str
     created_at: str
     expires_at: str | None = None
@@ -164,6 +177,7 @@ async def issue_token(
         created_by_id=user.id if application_id else None,
         token_hash=token_hash,
         name=body.name,
+        description=body.description,
         expires_at=expires_at,
         application_id=application_id,
     )
@@ -181,6 +195,7 @@ async def issue_token(
     return TokenWithValueResponse(
         id=token.id,
         name=token.name,
+        description=token.description,
         token=plain_token,
         created_at=isoformat_utc(token.created_at),
         expires_at=isoformat_utc(token.expires_at),
@@ -393,6 +408,7 @@ async def rotate_token(
     return TokenWithValueResponse(
         id=token.id,
         name=token.name,
+        description=token.description,
         token=plain_token,
         created_at=isoformat_utc(token.created_at),
         expires_at=isoformat_utc(token.expires_at),

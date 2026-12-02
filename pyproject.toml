@@ -22,6 +22,7 @@ dependencies = [
     "slowapi>=0.1.9",
     "redis>=5.0.0",
     "alembic>=1.16",
+    "cryptography>=44",
 ]
 
 [project.optional-dependencies]

@@ -84,7 +84,7 @@ def test_session_cookie_lives_as_long_as_the_session(test_user, is_admin, settin
     assert seconds - 60 < remaining <= seconds
     source = open(main.__file__).read()
     assert "jwt_expiration_hours * 3600" not in source
-    assert source.count("max_age=session_lifetime_seconds(user)") == 2
+    assert source.count("max_age=session_lifetime_seconds(user, administrator)") == 2
 
 
 @pytest.mark.asyncio

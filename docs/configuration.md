@@ -164,6 +164,8 @@ Limits use the [limits](https://limits.readthedocs.io/) syntax, such as
 | `admin` | `120/minute` | Administration, per user. |
 | `course_join` | `10/minute` | Joining a course through its link, per user. |
 | `course_invite` | `10/minute` | Sending or resending course invitations, per teacher. |
+| `key_request_start` | `10/minute` | Starting an app's key hand-off (`POST /api/v1/key-requests`), per address. |
+| `key_request_poll` | `120/minute` | Polling a key hand-off, per address (each request also enforces its own 2-second interval). |
 | `token_validation` | `600/minute` | Validation API, per address; also its admission budget. |
 | `token_validation_exempt` | `[]` | Addresses or networks (for example the API gateway) exempt from validation limits. |
 
@@ -186,6 +188,15 @@ Page sizes in the admin panel.
 | --- | --- | --- |
 | `token_page_size` | `100` | Tokens per page in the **Tokens** tab, 10–500. |
 | `token_search_page_size` | `50` | Matches per page in the token search, 10–500. |
+
+## `roles`
+
+Roles administrators define on the admin panel's **Roles** tab, beyond the
+built-in `admin` and `teacher`.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `max_roles` | `50` | How many roles may be defined, 1–1000. One user can hold at most this many defined roles; the built-in `admin` and `teacher` are not counted. |
 
 ## `smtp`
 

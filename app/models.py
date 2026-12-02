@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import BigInteger, String, DateTime, Boolean, Float, CheckConstraint, ForeignKey, Index, Integer, UniqueConstraint, text
+from sqlalchemy import BigInteger, String, DateTime, Boolean, Float, CheckConstraint, Column, ForeignKey, Index, Integer, Table, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from typing import Optional
 
@@ -9,6 +9,35 @@ from app.timeutil import utcnow
 
 class Base(DeclarativeBase):
     pass
+
+
+user_roles = Table(
+    "user_roles",
+    Base.metadata,
+    Column("user_id", String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("role_id", String(36), ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
+
+
+class Role(Base):
+    """A role an administrator defined, such as operator or maintainer.
+
+    The built-in admin and teacher roles are the users' is_admin and
+    is_teacher flags; a defined role may grant the same permissions.
+    """
+
+    __tablename__ = "roles"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    name: Mapped[str] = mapped_column(String(32), unique=True)
+    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    grants_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    grants_teaching: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    users: Mapped[list["User"]] = relationship(
+        "User", secondary=user_roles, back_populates="roles", passive_deletes=True, lazy="raise"
+    )
 
 
 class User(Base):
@@ -50,6 +79,10 @@ class User(Base):
     )
     memberships: Mapped[list["ApplicationMember"]] = relationship(
         "ApplicationMember", back_populates="user", passive_deletes=True
+    )
+    roles: Mapped[list["Role"]] = relationship(
+        "Role", secondary=user_roles, back_populates="users", passive_deletes=True, lazy="raise",
+        order_by="Role.name",
     )
 
 
@@ -254,6 +287,7 @@ class Token(Base):
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -312,3 +346,33 @@ class DeletedUser(Base):
     unity_id_hash: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     email_hash: Mapped[str] = mapped_column(String(64), index=True)
     deleted_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class KeyRequest(Base):
+    """An app asking for an API key (the key hand-off, like OAuth's device
+    flow). The app holds the request id and polls with it; only its SHA-256
+    is stored. The user approves by the short user_code. The new token's
+    value is kept encrypted only until the app collects it."""
+
+    __tablename__ = "key_requests"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    request_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_code: Mapped[str] = mapped_column(String(8), unique=True)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    days: Mapped[int] = mapped_column(Integer)
+    return_url: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # pending, approved, denied or collected.
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    last_polled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    token_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("tokens.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    sealed_token: Mapped[str | None] = mapped_column(String(512), nullable=True)

@@ -49,7 +49,7 @@ async def test_adding_existing_subject_to_config_does_not_promote_old_session(te
     current = await auth.get_current_user(cookie_request(old_session), test_db)
     assert not current.is_admin
     with pytest.raises(HTTPException) as failure:
-        await auth.get_current_admin(current)
+        await auth.get_current_admin(current, test_db)
     assert failure.value.status_code == 403
 
 

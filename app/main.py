@@ -1,4 +1,7 @@
 import asyncio
+import base64
+import binascii
+import json
 from collections import Counter
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
@@ -30,9 +33,11 @@ from app import database as database_module
 from app.admission import AdmissionMiddleware, enforce_account_login_limit
 from app.security_headers import SecurityHeadersMiddleware, headers_for_path
 from app.error_safety import ErrorSafetyMiddleware
+from app.access import is_last_admin
 from app.access_log import AccessLogMiddleware
 from app.clients import loggable_address
 from app.models import Application, User, Token
+from app.roles import can_teach, is_administrator, role_names
 from app.tombstones import identity_reference, record_deletion
 from app.memberships import (
     application_query_for, claim_invitations, notify_orphaned, orphan_applications_left_by, orphaned_query,
@@ -43,18 +48,19 @@ from app.auth import (
     hash_token, authenticate_local_user, new_pkce_verifier, pkce_challenge,
     decode_access_token, revoke_jwt,
 )
-from app.api import applications, courses, tokens, validate, admin
+from app.api import applications, courses, key_requests, tokens, validate, admin, roles
 from app.courses import (
     TEACHER_DELETED, claim_course_tokens, close_courses_of, is_join_code, open_invitation_count,
 )
-from app.api.tokens import manageable_by
+from app.api.tokens import TOKEN_DESCRIPTION_MAX_LENGTH, TOKEN_NAME_MAX_LENGTH, manageable_by
+from app.validation import without_unsafe_characters
 from app.rate_limit import limiter, RATE_LIMITS, run_storage, user_or_ip
 from app.logging_config import configure_logging
 from app.body_limit import BodySizeLimitMiddleware
 from app.timeutil import isoformat_utc
 from app.cookies import (
     COURSE_JOIN_COOKIE, CSRF_COOKIE, OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, SESSION_COOKIE,
-    delete_cookie, set_cookie,
+    KEY_REQUEST_COOKIE, TOKEN_PREFILL_COOKIE, delete_cookie, set_cookie,
 )
 
 config = get_config()
@@ -156,11 +162,18 @@ FORM_CSRF_PATHS = {"/login/local", "/admin/tokens/search"}
 # a forged cross-site request gains nothing there. Any route added here
 # must not read the session cookie.
 BEARER_PATHS = {"/api/v1/auth/validate", "/api/v1/user"}
+# The apps' key hand-off: no session, no cookies; the secret request id in
+# the body is the only credential.
+COOKIELESS_PATHS = {"/api/v1/key-requests", "/api/v1/key-requests/poll"}
+
+
+def checks_form_csrf(path: str) -> bool:
+    return path in FORM_CSRF_PATHS or key_requests.FORM_PATH.fullmatch(path) is not None
 
 
 @app.middleware("http")
 async def csrf_middleware(request: Request, call_next):
-    if request.url.path in BEARER_PATHS:
+    if request.url.path in BEARER_PATHS or request.url.path in COOKIELESS_PATHS:
         return await call_next(request)
 
     cookie_token = request.cookies.get(CSRF_COOKIE)
@@ -187,7 +200,7 @@ async def csrf_middleware(request: Request, call_next):
     else:
         # No header token: only endpoints that validate a csrf_token form
         # field themselves may accept plain form submissions.
-        if request.url.path not in FORM_CSRF_PATHS:
+        if not checks_form_csrf(request.url.path):
             return JSONResponse(
                 status_code=403,
                 content={"detail": "CSRF token missing or invalid"}
@@ -287,11 +300,78 @@ async def home(request: Request):
 
 
 def after_sign_in(request: Request) -> str:
-    """The join page of a course link opened before signing in, else the dashboard."""
+    """The join page of a course link opened before signing in, else the
+    dashboard, with the token form prefilled when /tokens/new was opened."""
     kind, _, code = (request.cookies.get(COURSE_JOIN_COOKIE) or "").rpartition("-")
     if config.courses.enabled and kind == "join" and is_join_code(code):
         return f"/courses/{kind}/{code}"
-    return "/dashboard"
+    key_request = key_requests.normalize_user_code(request.cookies.get(KEY_REQUEST_COOKIE))
+    if key_request:
+        return f"/key-requests/{key_requests.display_code(key_request)}"
+    prefill = read_prefill_cookie(request.cookies.get(TOKEN_PREFILL_COOKIE))
+    return prefilled_dashboard(prefill) if prefill else "/dashboard"
+
+
+def clean_prefill_text(value: str | None, max_length: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    return without_unsafe_characters(value[:max_length * 2]).strip()[:max_length]
+
+
+def token_prefill(name: str | None, description: str | None, days: str | int | None) -> dict | None:
+    """Values for the dashboard's Create New Token form, from a link. Text is
+    cut to the API's limits with invisible and control characters removed;
+    days outside 1..max_expiration_days, or not a number, mean the default.
+    Nothing is created: the user still presses Create Token."""
+    if name is None and description is None and days is None:
+        return None
+    max_days = config.tokens.max_expiration_days
+    try:
+        number = int(str(days).strip()) if days is not None else None
+    except ValueError:
+        number = None
+    if number is None:
+        number = config.tokens.default_expiration_days
+    return {
+        "name": clean_prefill_text(name, TOKEN_NAME_MAX_LENGTH),
+        "description": clean_prefill_text(description, TOKEN_DESCRIPTION_MAX_LENGTH),
+        "days": min(max(number, 1), max_days),
+    }
+
+
+def prefilled_dashboard(prefill: dict) -> str:
+    # Always this path on this host, so the link cannot redirect elsewhere.
+    return "/dashboard?" + urlencode({"prefill": "1", **prefill})
+
+
+# Browsers keep cookies up to about 4 KB.
+TOKEN_PREFILL_COOKIE_BYTES = 3000
+TOKEN_PREFILL_COOKIE_SECONDS = 900
+
+
+def prefill_cookie_value(prefill: dict) -> str:
+    def encode(values: dict) -> str:
+        data = json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode()
+        return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+    values = dict(prefill)
+    value = encode(values)
+    while len(value) > TOKEN_PREFILL_COOKIE_BYTES and values["description"]:
+        values["description"] = values["description"][:len(values["description"]) // 2].strip()
+        value = encode(values)
+    return value
+
+
+def read_prefill_cookie(value: str | None) -> dict | None:
+    if not value or len(value) > TOKEN_PREFILL_COOKIE_BYTES:
+        return None
+    try:
+        data = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
+    except (binascii.Error, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return token_prefill(data.get("name"), data.get("description"), data.get("days"))
 
 
 def oauth_enabled() -> bool:
@@ -356,8 +436,11 @@ async def openid_callback(request: Request, code: str | None = None, state: str 
 
     response = RedirectResponse(url=after_sign_in(request), status_code=303)
     delete_cookie(response, COURSE_JOIN_COOKIE)
-    set_cookie(response, SESSION_COOKIE, create_session_token(user),
-               max_age=session_lifetime_seconds(user))
+    delete_cookie(response, TOKEN_PREFILL_COOKIE)
+    delete_cookie(response, KEY_REQUEST_COOKIE)
+    administrator = await is_administrator(db, user)
+    set_cookie(response, SESSION_COOKIE, create_session_token(user, administrator),
+               max_age=session_lifetime_seconds(user, administrator))
     delete_cookie(response, OAUTH_STATE_COOKIE)
     delete_cookie(response, OAUTH_VERIFIER_COOKIE)
     return response
@@ -368,7 +451,11 @@ async def openid_callback(request: Request, code: str | None = None, state: str 
 async def dashboard(
     request: Request,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    prefill: str | None = None,
+    name: str | None = None,
+    description: str | None = None,
+    days: str | None = None,
 ):
     result = await db.execute(
         select(Token)
@@ -381,11 +468,16 @@ async def dashboard(
     applications = [application for application, _ in memberships]
     application_roles = {application.id: membership.role for application, membership in memberships}
     application_tokens = Counter(t.application_id for t in user_tokens if t.application_id)
+    prefilled = token_prefill(name, description, days) if prefill else None
+    same_name = await key_requests.same_name_tokens(db, user, prefilled["name"]) if prefilled and prefilled["name"] else []
 
     return templates.TemplateResponse(request, "dashboard.html", {
         "app_name": config.app.name,
             "api_url": config.app.api_url,
             "user": user,
+            "is_administrator": await is_administrator(db, user),
+            "can_teach": await can_teach(db, user),
+            "roles": await role_names(db, user),
             "tokens": user_tokens,
             "applications": applications,
             "application_roles": application_roles,
@@ -395,9 +487,37 @@ async def dashboard(
             "courses": config.courses,
             "blablador_test_url": config.token_test_url,
             "course_mail": config.courses.enabled and config.smtp.enabled,
-            "login_name": config.login.name
+            "login_name": config.login.name,
+            "token_prefill": prefilled,
+            "same_name_tokens": same_name,
         }
     )
+
+
+@app.get("/tokens/new")
+@limiter.limit(RATE_LIMITS.pages, key_func=user_or_ip)
+async def new_token_link(
+    request: Request,
+    name: str | None = None,
+    description: str | None = None,
+    days: str | None = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """A link that opens the Create New Token form filled in (apps send
+    people here). Signed-out visitors sign in first and come back to it."""
+    prefill = token_prefill(name, description, days) or token_prefill("", "", None)
+    try:
+        await get_current_user(request, db)
+    except HTTPException as exc:
+        if exc.status_code != 302:
+            raise
+        response = RedirectResponse(url="/", status_code=303)
+        set_cookie(response, TOKEN_PREFILL_COOKIE, prefill_cookie_value(prefill),
+                   max_age=TOKEN_PREFILL_COOKIE_SECONDS)
+        return response
+    response = RedirectResponse(url=prefilled_dashboard(prefill), status_code=303)
+    delete_cookie(response, TOKEN_PREFILL_COOKIE)
+    return response
 
 
 def form_csrf_valid(request: Request, submitted: str) -> bool:
@@ -534,7 +654,7 @@ async def delete_my_account(
         raise HTTPException(status_code=401, detail="Account unavailable")
     if request.cookies.get(SESSION_COOKIE):
         user = await get_current_user(request, db)
-    if user.is_admin and await admin.is_last_admin(db, user.id):
+    if await is_last_admin(db, user.id):
         raise HTTPException(status_code=400, detail="Cannot delete the last remaining admin")
 
     user_id = user.id
@@ -634,8 +754,11 @@ async def login_local(
     await claim_course_tokens(db, user)
     response = RedirectResponse(url=after_sign_in(request), status_code=303)
     delete_cookie(response, COURSE_JOIN_COOKIE)
-    set_cookie(response, SESSION_COOKIE, create_session_token(user),
-               max_age=session_lifetime_seconds(user))
+    delete_cookie(response, TOKEN_PREFILL_COOKIE)
+    delete_cookie(response, KEY_REQUEST_COOKIE)
+    administrator = await is_administrator(db, user)
+    set_cookie(response, SESSION_COOKIE, create_session_token(user, administrator),
+               max_age=session_lifetime_seconds(user, administrator))
     return response
 
 
@@ -711,6 +834,9 @@ app.include_router(validate.user_router)
 app.include_router(applications.router)
 app.include_router(courses.router)
 app.include_router(admin.router)
+app.include_router(roles.router)
+app.include_router(key_requests.api_router)
+app.include_router(key_requests.page_router)
 
 
 if __name__ == "__main__":

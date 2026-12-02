@@ -12,8 +12,26 @@ Signing in again does not recreate it: ask an administrator to restore it.
 ## Create a token
 
 On the dashboard, enter a name that tells you later where the token is used
-(for example `laptop scripts` or `CI pipeline`), pick an expiry date and
-choose **Create Token**.
+(for example `laptop scripts` or `CI pipeline`), optionally a description,
+pick an expiry date and choose **Create Token**. The description is shown
+under the name in your token list.
+
+The Blablador apps can open this form for you already filled in, with a link
+such as
+`https://token.blablador.fz-juelich.de/tokens/new?name=Blablador&description=Mac%20app&days=365`
+(`name`, `description` and `days`, the days until it expires; all optional).
+Sign in if asked; the dashboard then opens with the form filled in and a note
+saying so. Check the details, press **Create Token** and copy the token into
+the app. Nothing is created until you press the button.
+
+Newer Blablador apps skip the copying: **Get a Blablador API key** in the app
+opens a page here that says which app asks for a key and shows a code such as
+`WDJB-MJHT`. Check that the app shows the same code, then press **Approve**
+(or **Deny** if you did not just ask for one). The key goes straight to the
+app and appears in your token list like any other; requests expire after 10
+minutes. If you already have an active key with the same name, usually the
+same device set up again, the page offers to revoke the old one (ticked by
+default). The prefilled form mentions such keys too, but revokes nothing.
 
 !!! warning "The token is shown once"
     Copy it immediately with **Copy** (or reveal it with **View**). The service
