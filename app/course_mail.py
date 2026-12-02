@@ -53,6 +53,9 @@ async def teacher_role_requested(db: AsyncSession, user: User) -> None:
 
 
 def teacher_role_granted(user: User) -> None:
+    # The role only does anything while courses are on; say nothing otherwise.
+    if not get_config().courses.enabled:
+        return
     _to_user(
         user, "you can now run courses",
         f"Dear {user.name},\n\nAn administrator gave you the teacher role. "

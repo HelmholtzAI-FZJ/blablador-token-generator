@@ -256,7 +256,7 @@ curl {{ api_url }}/api/v1/user \
   -H "Authorization: Bearer YOUR_TOKEN_HERE"</pre>
         </div>
 
-        {% if courses.enabled and courses.allow_teacher_requests and not user.is_teacher and not user.is_course_user %}
+        {% if course_mail and courses.notify_by_mail and courses.allow_teacher_requests and not user.is_teacher and not user.is_course_user %}
         <div class="card" id="teacherRequestCard">
             <h2>Teaching a course?</h2>
             <p class="muted">Teachers can give each student of a course a token that ends with the course. Ask the administrators for the teacher role; you get an email once it is granted.</p>
