@@ -212,6 +212,7 @@ may join one with its link.
 | Method and path | Body | Result |
 | --- | --- | --- |
 | `POST /courses` | `{"name", "starts_on", "ends_on", "max_seats", "accept_terms": true, "student_limit", "course_limit"}` | Teachers only. Creates a course (dates are `YYYY-MM-DD`, inclusive, UTC) and returns it with its `join_url`, shown only here. The limits (tokens; optional, omitted means no limit) are the quota requested from the administrators |
+| `POST /courses/teacher-request` | | Asks the administrators for the teacher role (needs `courses.allow_teacher_requests`). Asking again while the request is open changes nothing and sends no mail. Returns `teacher_requested_at`; `409` if you already are a teacher, `403` for a course user |
 | `GET /courses` | | Your courses: `id`, `name`, `starts_at`, `ends_at`, `max_seats`, `seats_claimed`, `active`, `suspended_at`, `suspended_reason`, `quota_status` (`pending`, `approved`, `rejected`), `quota_approved`, `requested_student_limit`, `requested_course_limit`, `student_limit`, `course_limit`, `rate_k`, `quota_review_note` |
 | `PUT /courses/{id}/quota` | `{"student_limit", "course_limit"}` | Requests the quota again while it is not approved (after a rejection, say); `409` once approved. Students get tokens and invitations can be sent only once it is approved (with `courses.require_quota_approval`) |
 | `GET /courses/{id}` | | One of your courses |
@@ -252,9 +253,9 @@ Administrator session plus `X-CSRF-Token`, as above. Lists are paged with
 | `GET /api/admin/courses/{id}/seats` | | Everyone with a seat in a course, as teachers see it |
 | `GET /api/admin/courses/{id}/invitations` | | A course's invitations as teachers see them, plus `link` for unused ones when `courses.admin_can_view_invitation_links` is on (testing) |
 | `DELETE /api/admin/courses/{id}` | | Deletes any course, running or not, with its tokens, students and invitations |
-| `GET /api/admin/users` | | Optional `q` matches part of the email, name or OAuth subject, ignoring case. Accounts: `id`, `email`, `name`, `is_admin`, `is_teacher`, `is_course_user` (created by a course invitation; cannot sign in, and cannot be given a password, admin or teacher role), `created_at`, `unity_id` (OAuth subject), `has_password` |
+| `GET /api/admin/users` | | Optional `q` matches part of the email, name or OAuth subject, ignoring case. Accounts: `id`, `email`, `name`, `is_admin`, `is_teacher`, `teacher_requested_at` (when the user asked for the teacher role; cleared when it is granted or declined), `is_course_user` (created by a course invitation; cannot sign in, and cannot be given a password, admin or teacher role), `created_at`, `unity_id` (OAuth subject), `has_password` |
 | `POST /api/admin/users` | `{"email", "name", "password", "is_admin"}` | Creates a **local** password account |
-| `PATCH /api/admin/users/{id}` | any of `name`, `password` (local accounts only), `is_admin`, `is_teacher` | Updates the account; a password or admin role change ends its sessions; removing `is_teacher` closes the teacher's active courses |
+| `PATCH /api/admin/users/{id}` | any of `name`, `password` (local accounts only), `is_admin`, `is_teacher`, `teacher_requested` (only `false`) | Updates the account; a password or admin role change ends its sessions; removing `is_teacher` closes the teacher's active courses. `teacher_requested: false` declines an open teacher-role request without mailing the user; setting `is_teacher: true` grants the role and mails the user |
 | `DELETE /api/admin/users/{id}` | | Deletes the account and its tokens and blocks it from signing in again |
 | `POST /api/admin/users/{id}/revoke-credentials` | | Revokes all of the account's tokens and ends its sessions |
 | `POST /api/admin/users/restore-oauth` | `{"subject": "<exact OAuth subject>"}` | Lets a deleted OAuth account sign in again (as a new, empty account) |
