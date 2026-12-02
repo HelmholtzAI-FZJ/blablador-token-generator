@@ -130,3 +130,13 @@ def test_notify_by_mail_off_sends_nothing(client, admin, mailbox, monkeypatch):
     Session(client, teacher=True).post("/courses", json=course_body())
     drain(client)
     assert mailbox == []
+
+
+def test_recipient_lookup_failure_never_fails_the_request(client, admin, mailbox, monkeypatch):
+    async def failing(db):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("app.course_mail.admin_recipients", failing)
+    assert Session(client).post("/courses/teacher-request").status_code == 200
+    assert Session(client, teacher=True).post("/courses", json=course_body()).status_code == 200
+    drain(client)

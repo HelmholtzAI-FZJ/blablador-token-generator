@@ -197,7 +197,7 @@ async def create_course(
     request_quota(course, body.student_limit, body.course_limit)
     db.add(course)
     await commit(db, "Failed to create course")
-    await course_mail.course_quota_requested(db, course, user, new=True)
+    course_mail.course_quota_requested(course, user, new=True)
     logger.info("user=%s action=create_course course_id=%s starts_at=%s ends_at=%s seats=%d terms_version=%s",
                 user.id, course.id, isoformat_utc(starts_at), isoformat_utc(ends_at), body.max_seats,
                 settings.terms_version)
@@ -230,7 +230,7 @@ async def request_teacher_role(
     user.teacher_requested_at = utcnow()
     await commit(db, "Failed to request the teacher role")
     logger.info("user=%s action=request_teacher_role", user.id)
-    await course_mail.teacher_role_requested(db, user)
+    course_mail.teacher_role_requested(user)
     return TeacherRequestResponse(teacher_requested_at=isoformat_utc(user.teacher_requested_at))
 
 
@@ -280,7 +280,7 @@ async def request_course_quota(
         raise HTTPException(status_code=400, detail=problem)
     request_quota(course, body.student_limit, body.course_limit)
     await commit(db, "Failed to request the quota")
-    await course_mail.course_quota_requested(db, course, user, new=False)
+    course_mail.course_quota_requested(course, user, new=False)
     logger.info("user=%s action=request_course_quota course_id=%s student_limit=%s course_limit=%s",
                 user.id, course.id, body.student_limit, body.course_limit)
     return CourseResponse.of(course)
