@@ -1,28 +1,37 @@
 import logging
-import unicodedata
-from typing import Annotated
+from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import joinedload, selectinload
-from pydantic import BaseModel, Field, StrictBool, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 from app.database import get_db, lock_user_for_update
-from app.models import Application, ApplicationMember, ROLE_OWNER, User, Token
+from app.models import Application, ApplicationMember, Course, CourseInvitation, ROLE_OWNER, Role, User, Token, user_roles
+from app.roles import access_from, is_administrator, roles_of
 from app.config import get_config
 from app.tombstones import (
-    identity_reference, is_user_deleted, lift_deletions_for_email, lift_deletions_for_subject,
-    record_deletion,
+    email_reference, identity_reference, lift_deletions_for_email, lift_deletions_for_subject,
+    lift_oauth_deletions_for_email, record_deletion,
 )
 from app.auth import (
     get_current_admin, get_current_user, hash_password_async, invalidate_sessions, normalize_email,
     validate_password_strength,
 )
+from app import course_mail
 from app.api.applications import delete_application_and_tokens
+from app.courses import (
+    QUOTA_PENDING, QUOTA_REJECTED, apply_quota, check_quota_limits, quota_approved,
+    SUSPENDED_BY_ADMIN, TEACHER_DELETED, close_course, close_courses_of, delete_course,
+    is_active,
+)
+from app.access import (
+    access_of, admin_from_other_roles, apply_access_change, is_last_admin, refuse_removing_last_admin,
+)
 from app.memberships import notify_orphaned, orphan_applications_left_by, orphaned_query
 from app.rate_limit import limiter, RATE_LIMITS, user_or_ip
 from app.cookies import SESSION_COOKIE
 from app.timeutil import isoformat_utc, utcnow
-from app.validation import DisplayText, ResourceId
+from app.validation import DisplayText, ResourceId, validated_email
 
 logger = logging.getLogger("token_generator.audit")
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -36,53 +45,9 @@ async def lock_admin_actor(db: AsyncSession, admin_id: str, request: Request) ->
     admin = await lock_user_for_update(db, admin_id, admin_membership=True)
     if request.cookies.get(SESSION_COOKIE):
         await get_current_user(request, db)
-    if admin is None or not admin.is_admin:
+    if admin is None or not await is_administrator(db, admin):
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return admin
-
-
-def can_sign_in(user: User) -> bool:
-    """Whether the account has a sign-in method this deployment offers."""
-    config = get_config()
-    if user.unity_id is not None:
-        return bool(config.oauth.client_id)
-    return config.local.enabled and user.password_hash is not None
-
-
-def _can_sign_in_condition():
-    config = get_config()
-    methods = []
-    if config.oauth.client_id:
-        methods.append(User.unity_id.isnot(None))
-    if config.local.enabled:
-        methods.append(and_(User.unity_id.is_(None), User.password_hash.isnot(None)))
-    return or_(*methods) if methods else False
-
-
-async def is_last_admin(db: AsyncSession, user_id: str) -> bool:
-    """Whether removing this administrator would leave nobody able to sign
-    in and administer. Call under the admin membership lock."""
-    target = await db.execute(select(User).where(User.id == user_id))
-    target_user = target.scalar_one_or_none()
-    if (target_user is None or not target_user.is_admin or not can_sign_in(target_user)
-            or await is_user_deleted(db, target_user)):
-        return False
-    result = await db.execute(
-        select(User)
-        .where(User.is_admin.is_(True), User.id != user_id, _can_sign_in_condition())
-        .order_by(User.id)
-        .limit(MAX_PAGE_SIZE + 1)
-    )
-    candidates = result.scalars().all()
-    for candidate in candidates[:MAX_PAGE_SIZE]:
-        if not await is_user_deleted(db, candidate):
-            return False
-    if len(candidates) > MAX_PAGE_SIZE:
-        raise HTTPException(
-            status_code=503,
-            detail="Review disabled administrator accounts before changing administrator access",
-        )
-    return True
 
 
 class AdminTokenResponse(BaseModel):
@@ -90,6 +55,7 @@ class AdminTokenResponse(BaseModel):
     once their account is deleted)."""
     id: str
     name: str
+    description: str | None = None
     user_id: str | None = None
     user_email: str | None = None
     user_name: str | None = None
@@ -106,9 +72,31 @@ class UserResponse(BaseModel):
     email: str
     name: str
     is_admin: bool
+    is_teacher: bool = False
+    # Created by using a mailed course invitation; cannot sign in.
+    is_course_user: bool = False
+    teacher_requested_at: str | None = None
     created_at: str
     unity_id: str | None = None
     has_password: bool = False
+    # Every role held, built-in ones (admin, teacher) first.
+    roles: list[str] = []
+    # Permissions from the built-in flags or any defined role.
+    can_administer: bool = False
+    can_teach: bool = False
+
+    @classmethod
+    def of(cls, user: User, defined: list[Role]) -> "UserResponse":
+        access = access_from(user, defined)
+        return cls(
+            id=user.id, email=user.email, name=user.name, is_admin=user.is_admin,
+            is_teacher=bool(user.is_teacher), is_course_user=bool(user.is_course_user),
+            roles=roles_of(user, defined),
+            can_administer=access.admin, can_teach=access.teach,
+            teacher_requested_at=isoformat_utc(user.teacher_requested_at),
+            created_at=isoformat_utc(user.created_at),
+            unity_id=user.unity_id, has_password=user.password_hash is not None,
+        )
 
 
 class CreateUserRequest(BaseModel):
@@ -120,24 +108,34 @@ class CreateUserRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_local_email(cls, value: str) -> str:
-        if any(character.isspace() or unicodedata.category(character).startswith("C")
-               for character in value):
-            raise ValueError("Email must not contain whitespace or control characters")
-        email = normalize_email(value)
-        if email.count("@") != 1 or not all(email.split("@")):
-            raise ValueError("Invalid email address")
-        return email
+        return validated_email(value)
 
 
 class UpdateUserRequest(BaseModel):
     name: Annotated[str, Field(min_length=1, max_length=255), DisplayText] | None = None
     password: str | None = Field(None, min_length=8, max_length=128)
     is_admin: StrictBool | None = None
+    is_teacher: StrictBool | None = None
+    # False declines an open teacher-role request.
+    teacher_requested: Literal[False] | None = None
 
 
 class RestoreOAuthRequest(BaseModel):
+    """Exactly one: the email the account had when deleted, or its subject."""
+    email: str | None = Field(None, min_length=3, max_length=255)
     # Provider subjects are printable ASCII (see the OAuth profile check).
-    subject: str = Field(..., min_length=1, max_length=255, pattern=r"^[\x21-\x7e]+$")
+    subject: str | None = Field(None, min_length=1, max_length=255, pattern=r"^[\x21-\x7e]+$")
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str | None) -> str | None:
+        return None if value is None else validated_email(value)
+
+    @model_validator(mode="after")
+    def one_identifier(self) -> "RestoreOAuthRequest":
+        if (self.email is None) == (self.subject is None):
+            raise ValueError("Give either email or subject")
+        return self
 
 
 @router.get("/tokens", response_model=list[AdminTokenResponse])
@@ -164,6 +162,7 @@ async def list_all_tokens(
         AdminTokenResponse(
             id=t.id,
             name=t.name,
+            description=t.description,
             user_id=t.reported_user.id if t.reported_user else None,
             user_email=t.reported_user.email if t.reported_user else None,
             user_name=t.reported_user.name if t.reported_user else None,
@@ -271,12 +270,23 @@ async def list_users(
     response: Response,
     page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 20,
+    q: Annotated[str | None, Query(max_length=255)] = None,
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    """Accounts, newest first; q matches part of the email, name or OAuth
+    subject, ignoring case."""
     offset = (page - 1) * page_size
+    query = select(User).options(selectinload(User.roles))
+    search = (q or "").strip().lower()
+    if search:
+        query = query.where(or_(
+            func.lower(User.email).contains(search, autoescape=True),
+            func.lower(User.name).contains(search, autoescape=True),
+            func.lower(User.unity_id).contains(search, autoescape=True),
+        ))
     result = await db.execute(
-        select(User)
+        query
         .order_by(User.created_at.desc(), User.id.desc())
         .offset(offset)
         .limit(page_size + 1)
@@ -284,19 +294,10 @@ async def list_users(
     users = result.scalars().all()
     response.headers["X-Has-More"] = "true" if len(users) > page_size else "false"
     users = users[:page_size]
-    logger.info("admin=%s action=list_users page=%d", admin.id, page)
+    logger.info("admin=%s action=list_users page=%d searched=%s", admin.id, page, bool(search))
 
     return [
-        UserResponse(
-            id=u.id,
-            email=u.email,
-            name=u.name,
-            is_admin=u.is_admin,
-            created_at=isoformat_utc(u.created_at),
-            unity_id=u.unity_id,
-            has_password=u.password_hash is not None,
-        )
-        for u in users
+        UserResponse.of(u, u.roles) for u in users
     ]
 
 
@@ -351,15 +352,7 @@ async def create_user(
         user.is_admin,
     )
 
-    return UserResponse(
-        id=user.id,
-        email=user.email,
-        name=user.name,
-        is_admin=user.is_admin,
-        created_at=isoformat_utc(user.created_at),
-        unity_id=user.unity_id,
-        has_password=user.password_hash is not None,
-    )
+    return UserResponse.of(user, [])
 
 
 @router.patch("/users/{user_id}", response_model=UserResponse)
@@ -384,6 +377,11 @@ async def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    if user.is_course_user and (body.password is not None or body.is_admin or body.is_teacher):
+        raise HTTPException(
+            status_code=400,
+            detail="A course user cannot get a password or a role; they sign in with JSC to get a full account",
+        )
     if body.name is not None:
         user.name = body.name
     if body.password is not None:
@@ -393,16 +391,18 @@ async def update_user(
                 detail="OAuth accounts sign in through the identity provider and cannot have a password",
             )
         user.password_hash = password_hash
-    if body.is_admin is False and await is_last_admin(db, user_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot demote the last remaining admin",
-        )
-    was_admin = user.is_admin
-    role_changed = body.is_admin is not None and body.is_admin != user.is_admin
-    if role_changed:
+    before = await access_of(db, user)
+    if before.admin and body.is_admin is False and not await admin_from_other_roles(db, user.id, ()):
+        await refuse_removing_last_admin(db, [user.id])
+    if body.is_admin is not None:
         user.is_admin = body.is_admin
-    if body.password is not None or role_changed:
+    if body.is_teacher is not None:
+        user.is_teacher = body.is_teacher
+    request_declined = body.teacher_requested is False and user.teacher_requested_at is not None
+    if request_declined:
+        user.teacher_requested_at = None
+    after, closed_courses = await apply_access_change(db, user, before)
+    if body.password is not None and after.admin == before.admin:
         await invalidate_sessions(user, db)
 
     try:
@@ -413,23 +413,29 @@ async def update_user(
         raise HTTPException(status_code=500, detail="Failed to update user")
 
     logger.info(
-        "admin=%s action=update_user user_id=%s was_admin=%s is_admin=%s password_changed=%s name_changed=%s",
+        "admin=%s action=update_user user_id=%s was_admin=%s is_admin=%s was_teacher=%s is_teacher=%s "
+        "courses_closed=%d teacher_request_declined=%s password_changed=%s name_changed=%s",
         admin.id,
         user.id,
-        was_admin,
-        user.is_admin,
+        before.admin,
+        after.admin,
+        before.teach,
+        after.teach,
+        len(closed_courses),
+        request_declined,
         body.password is not None,
         body.name is not None,
     )
-    return UserResponse(
-        id=user.id,
-        email=user.email,
-        name=user.name,
-        is_admin=user.is_admin,
-        created_at=isoformat_utc(user.created_at),
-        unity_id=user.unity_id,
-        has_password=user.password_hash is not None,
+    if after.teach and not before.teach:
+        course_mail.teacher_role_granted(user)
+    return UserResponse.of(user, await defined_roles_of(db, user.id))
+
+
+async def defined_roles_of(db: AsyncSession, user_id: str) -> list[Role]:
+    result = await db.execute(
+        select(Role).join(user_roles, user_roles.c.role_id == Role.id).where(user_roles.c.user_id == user_id)
     )
+    return list(result.scalars().all())
 
 
 @router.delete("/users/{user_id}")
@@ -452,7 +458,7 @@ async def delete_user(
     if user.id == admin.id:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
 
-    if user.is_admin and await is_last_admin(db, user_id):
+    if await is_last_admin(db, user_id):
         raise HTTPException(
             status_code=400,
             detail="Cannot delete the last remaining admin",
@@ -461,6 +467,7 @@ async def delete_user(
     # Tombstone so the account isn't resurrected by logging in again
     record_deletion(db, user)
     orphaned = await orphan_applications_left_by(db, user)
+    await close_courses_of(db, user, TEACHER_DELETED)
     identity = identity_reference(user=user)
     await db.delete(user)
     try:
@@ -518,13 +525,20 @@ async def restore_oauth_identity(
 ) -> dict:
     admin = await lock_admin_actor(db, admin.id, request)
     try:
-        count = await lift_deletions_for_subject(db, body.subject)
+        if body.email is not None:
+            count = await lift_oauth_deletions_for_email(db, body.email)
+            reference = email_reference(body.email)
+        else:
+            count = await lift_deletions_for_subject(db, body.subject)
+            reference = identity_reference(subject=body.subject)
         await db.commit()
     except Exception:
         await db.rollback()
         raise HTTPException(status_code=500, detail="Failed to restore OAuth identity")
-    logger.info("admin=%s action=restore_oauth_identity identity=%s count=%d",
-                admin.id, identity_reference(subject=body.subject), count)
+    if body.email is not None and count == 0:
+        logger.info("admin=%s action=restore_oauth_identity_failed identity=%s", admin.id, reference)
+        raise HTTPException(status_code=404, detail="No deleted OAuth account had this email")
+    logger.info("admin=%s action=restore_oauth_identity identity=%s count=%d", admin.id, reference, count)
     return {"message": "OAuth identity may sign in again", "deletions_lifted": count}
 
 
@@ -614,3 +628,337 @@ async def delete_orphaned_application(
     logger.info("admin=%s action=delete_application application_id=%s tokens_deleted=%d",
                 admin.id, application_id, deleted)
     return {"message": "Application and its tokens deleted", "tokens_deleted": deleted}
+
+
+class AdminCourseResponse(BaseModel):
+    id: str
+    name: str
+    teacher_id: str | None = None
+    teacher_email: str | None = None
+    teacher_name: str | None = None
+    starts_at: str
+    ends_at: str
+    max_seats: int
+    seats_claimed: int
+    active: bool
+    suspended_at: str | None = None
+    suspended_reason: str | None = None
+    terms_version: str
+    terms_accepted_at: str
+    quota_status: str
+    quota_approved: bool
+    requested_student_limit: int | None = None
+    requested_course_limit: int | None = None
+    quota_requested_at: str | None = None
+    student_limit: int | None = None
+    course_limit: int | None = None
+    rate_k: float | None = None
+    quota_reviewed_at: str | None = None
+    quota_review_note: str | None = None
+
+
+def admin_course_response(c: Course) -> AdminCourseResponse:
+    return AdminCourseResponse(
+        id=c.id, name=c.name, teacher_id=c.teacher_id,
+        teacher_email=c.teacher.email if c.teacher else None,
+        teacher_name=c.teacher.name if c.teacher else None,
+        starts_at=isoformat_utc(c.starts_at), ends_at=isoformat_utc(c.ends_at),
+        max_seats=c.max_seats, seats_claimed=c.seats_claimed, active=is_active(c),
+        suspended_at=isoformat_utc(c.suspended_at), suspended_reason=c.suspended_reason,
+        terms_version=c.terms_version, terms_accepted_at=isoformat_utc(c.terms_accepted_at),
+        quota_status=c.quota_status, quota_approved=quota_approved(c),
+        requested_student_limit=c.requested_student_limit, requested_course_limit=c.requested_course_limit,
+        quota_requested_at=isoformat_utc(c.quota_requested_at),
+        student_limit=c.student_limit, course_limit=c.course_limit, rate_k=c.rate_k,
+        quota_reviewed_at=isoformat_utc(c.quota_reviewed_at), quota_review_note=c.quota_review_note,
+    )
+
+
+class ApproveQuotaRequest(BaseModel):
+    """The limits to grant; a field left out takes the teacher's request
+    (limits) or courses.default_rate_k (rate_k)."""
+    student_limit: int | None = Field(None, ge=1)
+    course_limit: int | None = Field(None, ge=1)
+    rate_k: float | None = Field(None, gt=0, lt=1)
+
+
+class RejectQuotaRequest(BaseModel):
+    note: Annotated[str, Field(min_length=1, max_length=500), DisplayText]
+
+
+@router.get("/courses", response_model=list[AdminCourseResponse])
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def list_courses(
+    request: Request,
+    response: Response,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 20,
+    quota_status: Annotated[Literal["pending", "approved", "rejected"] | None, Query()] = None,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    query = select(Course).options(joinedload(Course.teacher))
+    if quota_status is not None:
+        query = query.where(Course.quota_status == quota_status)
+    courses = (await db.execute(
+        query
+        .order_by(Course.ends_at.desc(), Course.id)
+        .offset((page - 1) * page_size).limit(page_size + 1)
+    )).scalars().all()
+    response.headers["X-Has-More"] = "true" if len(courses) > page_size else "false"
+    logger.info("admin=%s action=list_courses page=%d", admin.id, page)
+    return [admin_course_response(c) for c in courses[:page_size]]
+
+
+async def locked_course(db: AsyncSession, course_id: str) -> Course:
+    course = (await db.execute(
+        select(Course).options(joinedload(Course.teacher)).where(Course.id == course_id).with_for_update(of=Course)
+    )).scalar_one_or_none()
+    if course is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+    return course
+
+
+@router.post("/courses/{course_id}/quota/approve", response_model=AdminCourseResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def approve_course_quota(
+    request: Request,
+    course_id: ResourceId,
+    body: ApproveQuotaRequest,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> AdminCourseResponse:
+    """Approve a course's quota as requested or changed; also changes an
+    approved one. Students can get tokens from then on."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    course = await locked_course(db, course_id)
+    fields = body.model_fields_set
+    student_limit = body.student_limit if "student_limit" in fields else course.requested_student_limit
+    course_limit = body.course_limit if "course_limit" in fields else course.requested_course_limit
+    rate_k = body.rate_k if "rate_k" in fields else course.rate_k
+    problem = check_quota_limits(student_limit, course_limit)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    apply_quota(course, student_limit, course_limit, rate_k, admin.id)
+    course.quota_review_note = None
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to approve the quota")
+    logger.info("admin=%s action=approve_course_quota course_id=%s student_limit=%s course_limit=%s rate_k=%s",
+                admin.id, course.id, course.student_limit, course.course_limit, course.rate_k)
+    course_mail.course_quota_approved(course, course.teacher)
+    return admin_course_response(course)
+
+
+@router.post("/courses/{course_id}/quota/reject", response_model=AdminCourseResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def reject_course_quota(
+    request: Request,
+    course_id: ResourceId,
+    body: RejectQuotaRequest,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> AdminCourseResponse:
+    """Reject a pending request with a note for the teacher, who may ask again."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    course = await locked_course(db, course_id)
+    if course.quota_status != QUOTA_PENDING:
+        raise HTTPException(status_code=409, detail="Only a pending quota request can be rejected")
+    course.quota_status = QUOTA_REJECTED
+    course.quota_review_note = body.note
+    course.quota_reviewed_at = utcnow()
+    course.quota_reviewed_by_id = admin.id
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to reject the quota")
+    logger.info("admin=%s action=reject_course_quota course_id=%s", admin.id, course.id)
+    course_mail.course_quota_rejected(course, course.teacher)
+    return admin_course_response(course)
+
+
+@router.post("/courses/{course_id}/suspend")
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def suspend_course(
+    request: Request,
+    course_id: ResourceId,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Revoke every token of a course and disable its join link."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    course = (await db.execute(
+        select(Course).where(Course.id == course_id).with_for_update()
+    )).scalar_one_or_none()
+    if course is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+    revoked = await close_course(db, course, SUSPENDED_BY_ADMIN)
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to suspend course")
+    logger.info("admin=%s action=suspend_course course_id=%s tokens_revoked=%d", admin.id, course.id, revoked)
+    return {"message": "Course suspended and all its tokens revoked", "tokens_revoked": revoked}
+
+
+class AdminApplicationResponse(BaseModel):
+    id: str
+    name: str
+    description: str | None = None
+    created_at: str
+    orphaned_at: str | None = None
+    owners: list[str]
+    members: int
+    tokens: int
+    active_tokens: int
+
+
+@router.get("/applications", response_model=list[AdminApplicationResponse])
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def list_applications(
+    request: Request,
+    response: Response,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 20,
+    q: Annotated[str | None, Query(max_length=255)] = None,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Every application, orphaned first, then by name; q matches part of
+    the name or of a member's email, ignoring case."""
+    query = select(Application).options(selectinload(Application.members))
+    search = (q or "").strip().lower()
+    if search:
+        member_match = select(ApplicationMember.application_id).where(
+            func.lower(ApplicationMember.email).contains(search, autoescape=True)
+        )
+        query = query.where(or_(
+            func.lower(Application.name).contains(search, autoescape=True),
+            Application.id.in_(member_match),
+        ))
+    applications = (await db.execute(
+        query.order_by(Application.orphaned_at.is_(None), Application.name, Application.id)
+        .offset((page - 1) * page_size).limit(page_size + 1)
+    )).scalars().all()
+    response.headers["X-Has-More"] = "true" if len(applications) > page_size else "false"
+    applications = applications[:page_size]
+    now = utcnow()
+    counts = {}
+    if applications:
+        rows = await db.execute(
+            select(
+                Token.application_id,
+                func.count(),
+                func.count().filter(
+                    Token.revoked_at.is_(None), or_(Token.expires_at.is_(None), Token.expires_at > now)
+                ),
+            )
+            .where(Token.application_id.in_([a.id for a in applications]))
+            .group_by(Token.application_id)
+        )
+        counts = {application_id: (total, active) for application_id, total, active in rows}
+    logger.info("admin=%s action=list_applications page=%d searched=%s", admin.id, page, bool(search))
+    return [
+        AdminApplicationResponse(
+            id=a.id, name=a.name, description=a.description, created_at=isoformat_utc(a.created_at),
+            orphaned_at=isoformat_utc(a.orphaned_at),
+            owners=sorted(m.email for m in a.members if m.role == ROLE_OWNER),
+            members=len(a.members),
+            tokens=counts.get(a.id, (0, 0))[0], active_tokens=counts.get(a.id, (0, 0))[1],
+        )
+        for a in applications
+    ]
+
+
+@router.delete("/courses/{course_id}")
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def delete_course_admin(
+    request: Request,
+    course_id: ResourceId,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Delete any course with its tokens, students and invitations."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    course = (await db.execute(
+        select(Course).where(Course.id == course_id).with_for_update()
+    )).scalar_one_or_none()
+    if course is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+    was_active = is_active(course)
+    teacher_id = course.teacher_id
+    deleted = await delete_course(db, course)
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to delete course")
+    logger.info("admin=%s action=delete_course course_id=%s teacher=%s was_active=%s tokens_deleted=%d",
+                admin.id, course_id, teacher_id or "none", was_active, deleted)
+    return {"message": "Course deleted", "tokens_deleted": deleted}
+
+
+class AdminInvitationResponse(BaseModel):
+    id: str
+    email: str
+    status: str
+    sent_at: str
+    send_count: int
+    delivery_failed: bool
+    claimed_by_name: str | None = None
+    token_status: str | None = None
+    last_used_at: str | None = None
+    use_count: int = 0
+    # Only while unused and with courses.admin_can_view_invitation_links.
+    link: str | None = None
+
+
+@router.get("/courses/{course_id}/invitations", response_model=list[AdminInvitationResponse])
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def list_course_invitations(
+    request: Request,
+    course_id: ResourceId,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """A course's invitations; for testing, the unused links when kept."""
+    from app.api.courses import invitation_listing
+
+    course = (await db.execute(select(Course).where(Course.id == course_id))).scalar_one_or_none()
+    if course is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+    listing = await invitation_listing(db, course)
+    links = {}
+    if get_config().courses.admin_can_view_invitation_links:
+        links = dict((await db.execute(
+            select(CourseInvitation.id, CourseInvitation.link).where(
+                CourseInvitation.course_id == course.id, CourseInvitation.link.isnot(None)
+            )
+        )).all())
+    logger.info("admin=%s action=list_course_invitations course_id=%s links_shown=%d",
+                admin.id, course.id, len(links))
+    return [AdminInvitationResponse(**entry.model_dump(exclude={"claimed_at"}), link=links.get(entry.id))
+            for entry in listing]
+
+
+
+@router.get("/courses/{course_id}/seats")
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def list_course_seats(
+    request: Request,
+    course_id: ResourceId,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Everyone with a seat in a course, however they joined."""
+    from app.api.courses import course_seats
+
+    course = (await db.execute(select(Course).where(Course.id == course_id))).scalar_one_or_none()
+    if course is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+    logger.info("admin=%s action=list_course_seats course_id=%s", admin.id, course.id)
+    return await course_seats(db, course)

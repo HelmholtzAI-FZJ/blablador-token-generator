@@ -94,16 +94,52 @@ buildkit, binfmt, the SBOM scanner), the Helm version and checksum, or the
 kubeconform digest: update those by hand, for example when a release scans
 with an outdated Trivy.
 
+## Pull requests
+
+Squash merging makes the pull request title the commit message, so it must be
+a [Conventional Commit](https://www.conventionalcommits.org/), for example
+`feat(courses): single-use invitations` or `fix(tokens): keep revocation
+evidence`. The `PR title` workflow checks it on every pull request and checks
+it again when the title is edited. It accepts the types the release notes and
+version bumps understand: `feat`, `fix`, `deps`, `perf`, `revert`, `security`,
+`docs`, `chore`, `ci`, `build`, `refactor`, `test` and `style`.
+
 ## Releases
 
-1. Update `CHANGELOG.md` and the version in `pyproject.toml`,
-   `app/__init__.py` and the chart's `version` and `appVersion` (all equal; a
-   test and the release workflow check them).
-2. Merge to `main` and wait for CI on `main` to pass, then tag:
-   `git tag -s v1.0.0 -m "v1.0.0" && git push origin v1.0.0`.
+Conventional commit messages decide the next version: `feat` bumps the minor,
+`fix` and `deps` the patch, and `chore`, `ci`, `docs`, `test`, `build` and
+`refactor` do not bump on their own. Pull requests are squash-merged, so the
+pull request title is the commit message.
+
+release-please reads those commits and keeps a `chore: release X.Y.Z` pull
+request open that bumps `pyproject.toml`, `app/__init__.py`, the chart's
+`version` and `appVersion` and `CHANGELOG.md`. The `Release PR lockfile`
+workflow refreshes `uv.lock` in that pull request (uv rewrites the file without
+comments, so release-please cannot update it in place). Merging the release
+pull request creates the `vX.Y.Z` tag and the GitHub release, and starts the
+release workflow, which publishes and then adds the digests and scan results to
+that release.
+
+The version in `pyproject.toml`, `app/__init__.py`, the chart's `version` and
+`appVersion`, and `uv.lock` are always equal; a test and the release workflow
+check it.
+
+One-time setup: create a fine-grained personal access token with contents and
+pull requests write and store it as the `RELEASE_PLEASE_TOKEN` secret. Without
+it the workflow fails on purpose: a release pull request created with
+`GITHUB_TOKEN` starts no workflow runs, so its required checks never report and
+it could never merge. The tag pushed with the token starts the release workflow
+by itself.
+
+To publish a tag again, dispatch the workflow on it:
+
+```bash
+gh workflow run release.yml --ref v1.6.0
+```
 
 The release workflow refuses tags on commits that are not on `main` or whose
-CI has not passed, and versions that are already published. It then builds
+CI did not pass (it waits up to 20 minutes for CI on that commit), and versions
+that are already published. It then builds
 the three images once for `linux/amd64` and `linux/arm64` into OCI archives
 (no build cache), scans and gates every architecture of those archives in a
 job without credentials, and pushes exactly the scanned bytes from a job in
@@ -111,15 +147,19 @@ the `release` environment to
 `registry.jsc.fz-juelich.de/kaas/rke2-clusters/blablador/blablador-token-generator{,-postgresql,-redis}`
 (tags `X.Y.Z` and `X.Y`), with SBOM and provenance attestations. It publishes
 the chart to `oci://registry.jsc.fz-juelich.de/kaas/rke2-clusters/blablador/charts`
-and creates a GitHub release with the changelog section, the image digests,
+and completes the GitHub release with the changelog section, the image digests,
 the scan results and the command to verify an image's attestation. Publishing
 needs the secrets `JSC_REGISTRY_USER` and `JSC_REGISTRY_TOKEN` (a GitLab deploy
-token with `read_registry` and `write_registry`) in the `release` environment.
+token with `read_registry` and `write_registry`) in the `release` environment;
+it has no required reviewers, so a merged release pull request publishes
+without further approval.
 
-Protect the release path in the repository settings: require reviewers for
-the `release` environment and keep the registry secrets there, protect
-`main` (pull requests with passing CI), and restrict who may create `v*`
-tags (tag ruleset).
+The repository rulesets protect the release path. `main` takes changes only
+through a pull request with a conventional title, merged by squash (so the
+history stays linear) after `lint`, `test`, `chart`, `docs`, `image`,
+`datastore-images (postgresql)`, `datastore-images (redis)` and `conventional`
+passed; the branch cannot be force-pushed or deleted. The `release tags`
+ruleset stops a published `v*` tag from being moved or deleted.
 
 ## Documentation
 

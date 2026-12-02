@@ -22,9 +22,10 @@ from app.config import get_config
 from app.cookies import SESSION_COOKIE
 from app.database import get_db
 from app.models import User, RevokedJWT
+from app.roles import is_administrator
 from app.timeutil import utcnow
 from app.tombstones import is_subject_deleted, is_user_deleted
-from app.validation import has_unsafe_characters, without_unsafe_characters
+from app.validation import has_unsafe_characters, normalize_email, without_unsafe_characters
 
 config = get_config()
 _audit = logging.getLogger("token_generator.audit")
@@ -131,8 +132,14 @@ def pkce_challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
 
-def generate_token() -> str:
+COURSE_TOKEN_MARKER = "course"
+
+
+def generate_token(course: bool = False) -> str:
+    """<prefix>-<hex>, or <prefix>-course-<hex> for a course token."""
     prefix = config.tokens.token_prefix
+    if course:
+        prefix = f"{prefix}-{COURSE_TOKEN_MARKER}"
     return f"{prefix}-{secrets.token_hex(config.tokens.token_length_bytes)}"
 
 
@@ -229,6 +236,13 @@ async def is_jwt_revoked(payload: dict, db: AsyncSession) -> bool:
     return result.scalar_one_or_none() is not None
 
 
+class AccountDisabled(HTTPException):
+    """The account was deleted; the client's session cookie is cleared."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=403, detail="Account has been disabled")
+
+
 async def get_current_user(
     request: Request,
     db: AsyncSession = Depends(get_db)
@@ -260,7 +274,7 @@ async def get_current_user(
         raise HTTPException(status_code=302, detail="User not found")
 
     if await is_user_deleted(db, user):
-        raise HTTPException(status_code=403, detail="Account has been disabled")
+        raise AccountDisabled()
 
     if payload.get("sep") != user.session_epoch:
         raise HTTPException(status_code=302, detail="Session expired")
@@ -268,11 +282,18 @@ async def get_current_user(
     return user
 
 
-def create_session_token(user: User) -> str:
-    lifetime = config.app.admin_jwt_expiration_hours if user.is_admin else config.app.jwt_expiration_hours
+def session_lifetime_seconds(user: User, admin: bool | None = None) -> int:
+    """admin: whether the user may administer (see app.roles); defaults to
+    the built-in flag."""
+    admin = user.is_admin if admin is None else admin
+    hours = config.app.admin_jwt_expiration_hours if admin else config.app.jwt_expiration_hours
+    return hours * 3600
+
+
+def create_session_token(user: User, admin: bool | None = None) -> str:
     return create_access_token(
         data={"sub": user.id, "sep": user.session_epoch},
-        expires_delta=timedelta(hours=lifetime),
+        expires_delta=timedelta(seconds=session_lifetime_seconds(user, admin)),
     )
 
 
@@ -292,9 +313,10 @@ async def invalidate_sessions(user: User, db: AsyncSession) -> None:
 
 
 async def get_current_admin(
-    user: User = Depends(get_current_user)
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> User:
-    if not user.is_admin:
+    if not await is_administrator(db, user):
         _audit.warning("user=%s action=admin_access_denied", user.id)
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return user
@@ -413,10 +435,6 @@ async def _provider_json(
 
 
 PROFILE_FIELD_MAX = 255
-
-
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
 
 
 async def get_or_create_user(userinfo: dict, db: AsyncSession) -> User:

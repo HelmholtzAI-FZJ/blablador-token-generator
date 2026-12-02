@@ -112,6 +112,22 @@ function toLocalDate(utcStr) {
         });
     };
     
+    // A /tokens/new link: fill the form in, but leave pressing Create to the user.
+    const prefill = document.getElementById('tokenPrefill');
+    if (prefill) {
+        document.getElementById('tokenName').value = prefill.dataset.name || '';
+        document.getElementById('tokenDescription').value = prefill.dataset.description || '';
+        const days = Math.min(Math.max(parseInt(prefill.dataset.days, 10) || tokenPolicy.defaultExpirationDays, 1), tokenPolicy.maxExpirationDays);
+        const now = new Date();
+        const expires = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+        hiddenInput.value = expires.getFullYear() + '-' + String(expires.getMonth() + 1).padStart(2, '0') + '-' + String(expires.getDate()).padStart(2, '0');
+        displayInput.value = expires.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+        prefill.hidden = false;
+        history.replaceState(null, '', '/dashboard');
+        prefill.scrollIntoView({block: 'center'});
+        document.getElementById('tokenName').focus({preventScroll: true});
+    }
+
     const showCalendar = (date) => {
         const rect = displayInput.getBoundingClientRect();
         pickerContainer.style.top = (rect.bottom + window.scrollY + 5) + 'px';
@@ -238,6 +254,13 @@ function fallbackCopy(token, btn) {
     document.body.removeChild(textArea);
 }
 
+// The curl line follows the View/Hide state; Copy always copies the real one.
+function showCurl() {
+    const token = document.getElementById('newTokenValue').textContent;
+    const shown = document.getElementById('newTokenValue').style.display !== 'none';
+    document.getElementById('newTokenCurl').textContent = curlTest(shown ? token : '•'.repeat(12));
+}
+
 function toggleTokenView() {
     const tokenEl = document.getElementById('newTokenValue');
     const hiddenEl = document.getElementById('tokenHidden');
@@ -252,14 +275,17 @@ function toggleTokenView() {
         hiddenEl.style.display = 'inline-block';
         viewBtn.textContent = 'View';
     }
+    showCurl();
 }
 
 document.getElementById('createTokenForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
     const expiresAtRaw = document.getElementById('expiresAtRaw').value;
+    const description = (formData.get('description') || '').trim();
     const data = {
         name: formData.get('name'),
+        description: description || null,
         expires_at: expiresAtRaw ? new Date(expiresAtRaw + 'T00:00:00').toISOString() : null
     };
     const ownerSelect = document.getElementById('tokenOwner');
@@ -276,11 +302,15 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
     if (response.ok) {
         const result = await response.json();
         document.getElementById('newTokenValue').textContent = result.token;
+        showCurl();
         document.getElementById('newTokenValue').style.display = 'none';
         document.getElementById('tokenHidden').style.display = 'inline-block';
         document.getElementById('viewBtn').textContent = 'View';
         document.getElementById('newTokenDisplay').style.display = 'block';
+        document.querySelector('#newTokenDisplay .token-alert').scrollIntoView({behavior: 'smooth', block: 'center'});
         e.target.reset();
+        const prefillNote = document.getElementById('tokenPrefill');
+        if (prefillNote) prefillNote.hidden = true;
         
         // Add new token to the table
         const emptyMsg = document.querySelector('.empty');
@@ -320,7 +350,7 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
         newRow.dataset.created = result.created_at;
         newRow.dataset.expires = result.expires_at;
         newRow.innerHTML = `
-            <td>${escapeHtml(result.name)}</td>
+            <td>${escapeHtml(result.name)}${result.description ? `<div class="token-description muted">${escapeHtml(result.description)}</div>` : ''}</td>
             <td>${applicationId ? `<span class="app-badge">${escapeHtml(applicationName)}</span>` : '<span class="muted">Personal</span>'}</td>
             <td class="datetime" data-utc="${now}"></td>
             <td class="datetime">Never</td>
@@ -467,9 +497,68 @@ document.addEventListener('change', async (event) => {
     renderMembers(applicationId, true);
 });
 
+// A confirmation with one optional extra action, off by default. Resolves to
+// {option: boolean} when confirmed and to null when cancelled.
+function confirmWithOption({title, message, option, confirmLabel}) {
+    return new Promise((resolve) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'card';
+        Object.assign(dialog.style, {
+            maxWidth: '28rem', width: 'calc(100% - 2rem)', padding: '1.25rem', margin: 'auto',
+            border: 'none', borderRadius: '8px', boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+        });
+        const heading = document.createElement('h3');
+        heading.textContent = title;
+        heading.style.marginBottom = '0.5rem';
+        const text = document.createElement('p');
+        text.textContent = message;
+        const label = document.createElement('label');
+        Object.assign(label.style, {display: 'flex', gap: '0.5rem', alignItems: 'flex-start', margin: '1rem 0'});
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        const optionText = document.createElement('span');
+        optionText.textContent = option;
+        label.append(checkbox, optionText);
+        const buttons = document.createElement('div');
+        Object.assign(buttons.style, {display: 'flex', justifyContent: 'flex-end', gap: '0.5rem'});
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'btn';
+        cancel.textContent = 'Cancel';
+        const confirmButton = document.createElement('button');
+        confirmButton.type = 'button';
+        confirmButton.className = 'btn btn-danger';
+        confirmButton.textContent = confirmLabel;
+        buttons.append(cancel, confirmButton);
+        dialog.append(heading, text, label, buttons);
+        document.body.appendChild(dialog);
+
+        let result = null;
+        cancel.addEventListener('click', () => dialog.close());
+        confirmButton.addEventListener('click', () => {
+            result = {option: checkbox.checked};
+            dialog.close();
+        });
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            resolve(result);
+        });
+        dialog.showModal();
+        cancel.focus();
+    });
+}
+
 async function removeMember(applicationId, memberId, email) {
-    if (!confirm(`Remove ${email} from this application?`)) return;
-    const response = await fetch(membersUrl(applicationId, memberId), {method: 'DELETE', headers: csrfHeaders()});
+    const choice = await confirmWithOption({
+        title: 'Remove person',
+        message: `Remove ${email} from this application?`,
+        option: `Also revoke the tokens ${email} created or last rotated. They may still hold those values; `
+            + 'anything using them stops working.',
+        confirmLabel: 'Remove',
+    });
+    if (!choice) return;
+    const url = membersUrl(applicationId, memberId) + (choice.option ? '?revoke_tokens=true' : '');
+    const response = await fetch(url, {method: 'DELETE', headers: csrfHeaders()});
     if (!response.ok) {
         alert(`Failed to remove person: ${await errorMessage(response)}`);
         return;
@@ -727,10 +816,12 @@ async function rotateToken(tokenId) {
         }
         const result = await response.json();
         document.getElementById('newTokenValue').textContent = result.token;
+        showCurl();
         document.getElementById('newTokenValue').style.display = 'none';
         document.getElementById('tokenHidden').style.display = 'inline-block';
         document.getElementById('viewBtn').textContent = 'View';
         document.getElementById('newTokenDisplay').style.display = 'block';
+        document.querySelector('#newTokenDisplay .token-alert').scrollIntoView({behavior: 'smooth', block: 'center'});
         document.getElementById('newTokenDisplay').scrollIntoView({block: 'center'});
     } catch (error) {
         alert('Failed to rotate token: ' + error.message);
@@ -738,9 +829,17 @@ async function rotateToken(tokenId) {
 }
 
 async function revokeAllCredentials() {
-    if (!confirm('Revoke every API token and sign out all of your browser sessions?')) return;
+    const choice = await confirmWithOption({
+        title: 'Revoke all',
+        message: 'Revoke every personal API token and sign out all of your browser sessions?',
+        option: 'Also revoke every token of my applications. They are shared with the applications\' other '
+            + 'members, and anything using them stops working.',
+        confirmLabel: 'Revoke',
+    });
+    if (!choice) return;
+    const url = '/tokens/revoke-all' + (choice.option ? '?include_applications=true' : '');
     try {
-        const response = await fetch('/tokens/revoke-all', {method: 'POST', headers: csrfHeaders()});
+        const response = await fetch(url, {method: 'POST', headers: csrfHeaders()});
         if (!response.ok) throw new Error('Revocation failed');
         window.location.href = '/';
     } catch {
@@ -751,6 +850,7 @@ async function revokeAllCredentials() {
 registerActions({
     'toggle-token-view': () => toggleTokenView(),
     'copy-token': () => copyToken(),
+    'copy-token-curl': (el) => copyText(curlTest(document.getElementById('newTokenValue').textContent), el),
     'revoke-token': (el) => revokeToken(el.dataset.id),
     'delete-token': (el) => deleteToken(el.dataset.id),
     'renew-token': (el) => window.openRenewModal(el.dataset.id),
@@ -761,3 +861,40 @@ registerActions({
     'leave-application': (el) => leaveApplication(el.dataset.id, el.dataset.name, el.dataset.role),
     'remove-member': (el) => removeMember(el.dataset.application, el.dataset.id, el.dataset.email),
 });
+
+// Tabs: the active one is kept in the address (#courses), so reloading
+// after an action returns to it.
+function showTab(name) {
+    const tab = document.querySelector(`.tab[data-tab="${name}"]`);
+    if (!tab) return;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === `${name}-tab`));
+}
+
+async function requestTeacherRole(button) {
+    if (!confirm('Ask the administrators for the teacher role?')) return;
+    button.disabled = true;
+    const response = await fetch('/courses/teacher-request', {method: 'POST', headers: csrfHeaders()});
+    if (!response.ok) {
+        button.disabled = false;
+        alert(`Request failed: ${await errorMessage(response)}`);
+        return;
+    }
+    const result = await response.json();
+    const status = document.getElementById('teacherRequestStatus');
+    status.querySelector('[data-utc-date]').textContent = toLocalDate(result.teacher_requested_at);
+    status.hidden = false;
+    button.hidden = true;
+}
+
+document.querySelectorAll('[data-utc-date]').forEach(el => { el.textContent = toLocalDate(el.dataset.utcDate); });
+
+registerActions({
+    'request-teacher-role': (el) => requestTeacherRole(el),
+    'switch-tab': (el) => {
+        showTab(el.dataset.tab);
+        history.replaceState(null, '', `#${el.dataset.tab}`);
+    },
+});
+
+showTab(location.hash.slice(1) || 'tokens');

@@ -264,13 +264,17 @@ token_generator/
 │   ├── migrate.py       # Migration runner: python -m app.migrate
 │   ├── migrations/      # Alembic environment and revisions
 │   ├── manage.py        # Operator commands: python -m app.manage
-│   ├── models.py        # User, Token, RevokedJWT, DeletedUser
+│   ├── models.py        # User, Token, Role, RevokedJWT, DeletedUser
+│   ├── roles.py         # Who may administer or teach (flags and defined roles)
+│   ├── access.py        # What follows a permission change
 │   ├── tombstones.py    # Deletion records (keyed hashes)
 │   ├── admission.py, body_limit.py, error_safety.py,
 │   │   security_headers.py, access_log.py   # ASGI middleware
 │   ├── api/
 │   │   ├── tokens.py    # /tokens: create, list, renew, rotate, revoke
 │   │   ├── validate.py  # POST /api/v1/auth/validate
+│   │   ├── key_requests.py  # Key hand-off to the apps (device-style approval)
+│   │   ├── roles.py     # /api/admin/roles: define roles and assign them
 │   │   └── admin.py     # /api/admin: tokens and users
 │   ├── templates/       # Jinja2 HTML templates
 │   └── static/          # Page scripts (no inline JavaScript: CSP)
@@ -341,6 +345,12 @@ See `tests/conftest.py` for available fixtures.
 
 ### Releasing
 
-Update `CHANGELOG.md` and the version (`pyproject.toml`, `app/__init__.py`,
-chart `appVersion`), merge, then push a `vX.Y.Z` tag; the release workflow
-builds, scans and publishes the images and the chart.
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
+(`feat`, `fix`, `deps`, ...): release-please derives the next version from them,
+and pull requests are squash-merged, so the pull request title is the commit;
+the `PR title` workflow rejects a title that is not a Conventional Commit.
+release-please keeps a `chore: release X.Y.Z` pull request open that bumps
+`pyproject.toml`, `app/__init__.py`, the chart and `CHANGELOG.md`; the
+`Release PR lockfile` workflow refreshes `uv.lock`. Merging it tags the commit
+and starts the release workflow that builds, scans and publishes the images and
+the chart.

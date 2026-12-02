@@ -1,0 +1,46 @@
+name: PR title
+
+# Squash merging makes the pull request title the commit message, and the next
+# version and the release note are derived from it. Validate that it is a
+# Conventional Commit. The "edited" type re-runs the check when the title
+# changes, so the result always describes the title that would be merged.
+#
+# Require this check in the branch protection rule or ruleset for main, so a
+# title that would produce a wrong release note cannot merge.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  conventional:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # The same types the release notes and version bumps understand.
+          types: |
+            feat
+            fix
+            deps
+            perf
+            revert
+            security
+            docs
+            chore
+            ci
+            build
+            refactor
+            test
+            style

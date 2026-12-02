@@ -15,9 +15,10 @@ from starlette.requests import Request
 
 from app.api.admin import (
     CreateUserRequest, RestoreOAuthRequest, UpdateUserRequest, create_user,
-    delete_revoked_tokens, delete_user, is_last_admin, restore_oauth_identity,
+    delete_revoked_tokens, delete_user, restore_oauth_identity,
     revoke_user_credentials, list_users, router as admin_router, update_user,
 )
+from app.access import is_last_admin
 from app.api.tokens import (
     CreateTokenRequest, RenewTokenRequest, create_token, revoke_all_tokens, rotate_token,
 )
@@ -32,7 +33,7 @@ from app.database import (
     verify_production_database_role,
 )
 from app.models import Base, Token, User
-from app.tombstones import is_subject_deleted, record_deletion
+from app.tombstones import is_subject_deleted, is_user_deleted, record_deletion
 from app.timeutil import utcnow
 from tests.conftest import drop_schema
 
@@ -602,3 +603,32 @@ async def test_actual_postgres_role_guard_ownership_flags_and_memberships(mutati
             await administrator.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
             await administrator.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
             await administrator.execute(text(f'DROP ROLE IF EXISTS "{group}"'))
+
+
+@pytest.mark.asyncio
+async def test_deleted_oauth_account_is_restored_by_its_email(test_db, test_admin):
+    gone = User(unity_id="deleted-by-email-subject", email="Former@Example.org", name="Gone")
+    local = User(unity_id=None, email="former@example.org", name="Local", password_hash="x")
+    test_db.add_all([gone, local])
+    await test_db.commit()
+    record_deletion(test_db, gone)
+    record_deletion(test_db, local)
+    await test_db.delete(gone)
+    await test_db.delete(local)
+    await test_db.commit()
+    with pytest.raises(HTTPException) as missing:
+        await restore_oauth_identity.__wrapped__(request("/api/admin/users/restore-oauth"),
+            RestoreOAuthRequest(email="nobody@example.org"), test_admin, test_db)
+    assert missing.value.status_code == 404
+    response = await restore_oauth_identity.__wrapped__(request("/api/admin/users/restore-oauth"),
+        RestoreOAuthRequest(email=" FORMER@example.org "), test_admin, test_db)
+    assert response["deletions_lifted"] == 1
+    assert not await is_subject_deleted(test_db, "deleted-by-email-subject")
+    # A deleted local account comes back only by being re-created.
+    assert await is_user_deleted(test_db, User(unity_id=None, email="former@example.org", name="x"))
+
+
+@pytest.mark.parametrize("body", [{}, {"email": "a@b.c", "subject": "s"}, {"email": "not-an-email"}])
+def test_restore_needs_exactly_one_valid_identifier(body):
+    with pytest.raises(ValidationError):
+        RestoreOAuthRequest(**body)

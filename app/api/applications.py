@@ -2,7 +2,7 @@ import logging
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from pydantic import BaseModel, Field, field_validator
 from app.database import get_db
 from app.models import Application, ApplicationMember, ROLE_OWNER, Token, User
@@ -57,11 +57,16 @@ class MemberRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def valid_email(cls, value: str) -> str:
-        value = normalize_email(value)
-        local, at, domain = value.partition("@")
-        if not (local and at and domain) or "@" in domain or has_unsafe_characters(value) or " " in value:
-            raise ValueError("Enter an email address")
-        return value
+        return email_address(value)
+
+
+def email_address(value: str) -> str:
+    """A normalized email address, or ValueError."""
+    value = normalize_email(value)
+    local, at, domain = value.partition("@")
+    if not (local and at and domain) or "@" in domain or has_unsafe_characters(value) or " " in value:
+        raise ValueError("Enter an email address")
+    return value
 
 
 class RoleRequest(BaseModel):
@@ -308,9 +313,12 @@ async def remove_member(
     member_id: ResourceId,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    revoke_tokens: bool = False,
 ):
     """Owners remove anyone; members may remove themselves (leave). When
-    the last owner leaves, the application passes to the admins."""
+    the last owner leaves, the application passes to the admins. With
+    revoke_tokens, the application tokens the member created or last rotated
+    (whose values they may hold) are revoked too."""
     user = await lock_token_owner(request, user, db)
     application, membership = await membership_in(application_id, user, db, lock=True)
     leaving = membership.id == member_id
@@ -321,12 +329,23 @@ async def remove_member(
         member.role == ROLE_OWNER and member.user_id is not None
         and not await active_owner_count(db, application.id, excluding=member.id)
     )
+    revoked = 0
+    if revoke_tokens and member.user_id is not None:
+        result = await db.execute(
+            update(Token)
+            .where(Token.application_id == application.id, Token.created_by_id == member.user_id,
+                   Token.revoked_at.is_(None))
+            .values(revoked_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        revoked = result.rowcount
     await db.delete(member)
     if orphaned:
         application.orphaned_at = utcnow()
     await commit(db, "Failed to remove member")
-    logger.info("user=%s action=remove_application_member application_id=%s member_id=%s left=%s",
-                user.id, application.id, member_id, leaving)
+    logger.info("user=%s action=remove_application_member application_id=%s member_id=%s left=%s tokens_revoked=%d",
+                user.id, application.id, member_id, leaving, revoked)
     if orphaned:
         await notify_orphaned(db, [application])
-    return {"message": "You left the application" if leaving else "Member removed", "orphaned": orphaned}
+    return {"message": "You left the application" if leaving else "Member removed", "orphaned": orphaned,
+            "tokens_revoked": revoked}

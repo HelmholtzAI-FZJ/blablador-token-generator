@@ -217,12 +217,12 @@ class TestLastAdminProtection:
     """Security: the last remaining admin cannot be demoted or deleted."""
 
     async def test_detects_last_admin(self, test_db, test_admin):
-        from app.api.admin import is_last_admin
+        from app.access import is_last_admin
         assert await is_last_admin(test_db, test_admin.id)
 
     async def test_not_last_admin_when_multiple(self, test_db, test_admin):
         from app.models import User
-        from app.api.admin import is_last_admin
+        from app.access import is_last_admin
         second_admin = User(
             unity_id="admin-789",
             email="second-admin@example.com",
@@ -234,7 +234,7 @@ class TestLastAdminProtection:
         assert not await is_last_admin(test_db, test_admin.id)
 
     async def test_is_last_admin_false_for_non_admin(self, test_db, test_user):
-        from app.api.admin import is_last_admin
+        from app.access import is_last_admin
         assert not await is_last_admin(test_db, test_user.id)
 
 
@@ -843,6 +843,100 @@ class TestAdminTokenSearch:
             assert forged.status_code == 403
             page = client.get("/admin/tokens")
             assert 'method="post" action="/admin/tokens/search"' in page.text
+
+    def test_search_by_name_application_user_and_email(self):
+        from app import database
+        from app.auth import create_session_token
+        from app.models import Application, User
+
+        async def seed():
+            async with database.async_session_maker() as db:
+                admin = User(email="find-admin@example.com", name="A",
+                             unity_id="find-admin", is_admin=True)
+                alice = User(email="Alice.Wonder@example.org", name="Alice Wonder",
+                             unity_id="find-alice")
+                bob = User(email="bob@example.net", name="Bob Builder", unity_id="find-bob")
+                app_row = Application(name="Nightly_Crawler")
+                db.add_all([admin, alice, bob, app_row])
+                await db.flush()
+                db.add_all([
+                    Token(user_id=alice.id, token_hash=hash_token(generate_token()), name="alice-one"),
+                    Token(user_id=alice.id, token_hash=hash_token(generate_token()), name="alice-two"),
+                    Token(user_id=bob.id, token_hash=hash_token(generate_token()), name="bob-laptop"),
+                    Token(application_id=app_row.id, created_by_id=bob.id,
+                          token_hash=hash_token(generate_token()), name="crawler-key"),
+                ])
+                await db.commit()
+                return create_session_token(admin)
+
+        def names(client, query):
+            r = client.post("/admin/tokens/search", data={"token": query, "csrf_token": "c"})
+            assert r.status_code == 200
+            return {n for n in ("alice-one", "alice-two", "bob-laptop", "crawler-key") if n in r.text}
+
+        with TestClient(app) as client:
+            client.cookies.set("access_token", client.portal.call(seed))
+            client.cookies.set("csrf_token", "c")
+            assert names(client, "alice.wonder@EXAMPLE") == {"alice-one", "alice-two"}
+            assert names(client, "Alice Wonder") == {"alice-one", "alice-two"}
+            assert names(client, "nightly_crawler") == {"crawler-key"}
+            assert names(client, "bob builder") == {"bob-laptop", "crawler-key"}
+            assert names(client, "laptop") == {"bob-laptop"}
+            assert names(client, "_") == {"crawler-key"}
+            assert names(client, "nothing-like-this") == set()
+
+    def test_search_results_are_paged(self, monkeypatch):
+        from app import database
+        from app.auth import create_session_token
+        from app.models import User
+
+        async def seed():
+            async with database.async_session_maker() as db:
+                admin = User(email="page-admin@example.com", name="A",
+                             unity_id="page-admin", is_admin=True)
+                db.add(admin)
+                await db.flush()
+                db.add_all(Token(user_id=admin.id, token_hash=hash_token(generate_token()),
+                                 name=f"pagedtok-{i:03d}") for i in range(120))
+                await db.commit()
+                return create_session_token(admin)
+
+        def page(client, number):
+            r = client.post("/admin/tokens/search",
+                            data={"token": "pagedtok", "csrf_token": "c", "page": number})
+            assert r.status_code == 200
+            return r.text.count("<td>pagedtok-"), r.text
+
+        with TestClient(app) as client:
+            client.cookies.set("access_token", client.portal.call(seed))
+            client.cookies.set("csrf_token", "c")
+            count, first = page(client, 1)
+            assert count == 50 and 'name="page" value="0"' not in first
+            assert 'name="page" value="2"' in first and 'name="token" value="pagedtok"' in first
+            count, second = page(client, 2)
+            assert count == 50 and 'name="page" value="1"' in second and 'name="page" value="3"' in second
+            count, third = page(client, 3)
+            assert count == 20 and 'name="page" value="4"' not in third
+            assert page(client, 4)[0] == 0
+
+            from app import main as main_module
+            monkeypatch.setattr(main_module.config.admin_panel, "token_search_page_size", 25)
+            count, first = page(client, 1)
+            assert count == 25 and 'name="page" value="2"' in first
+            assert page(client, 5)[0] == 20
+
+    def test_admin_panel_page_sizes_are_bounded(self):
+        from pydantic import ValidationError
+
+        from app.config import AdminPanelConfig
+
+        assert AdminPanelConfig().token_page_size == 100
+        assert AdminPanelConfig().token_search_page_size == 50
+        for bad in (0, 9, 501):
+            with pytest.raises(ValidationError):
+                AdminPanelConfig(token_search_page_size=bad)
+            with pytest.raises(ValidationError):
+                AdminPanelConfig(token_page_size=bad)
 
 
 class TestAuditLogging:

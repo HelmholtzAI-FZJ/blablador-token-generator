@@ -6,10 +6,17 @@ name: Release
 # is scanned and gated, and a separate job (environment "release") pushes
 # the same bytes. Scanners run only where no publishing credential exists.
 # Runners are pinned, so the publishing path does not change with ubuntu-latest.
+#
+# Started by release-please when it merges its release pull request: merging
+# creates the tag (a tag created by the bot with GITHUB_TOKEN does not start a
+# workflow by itself, so release-please dispatches this one) and the GitHub
+# release, which the last job completes with the digests. It can also be
+# dispatched on an existing tag (gh workflow run release.yml --ref v1.5.0).
 
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,7 +36,7 @@ env:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 25
     permissions:
       contents: read
       actions: read  # CI results of the tagged commit
@@ -53,8 +60,15 @@ jobs:
           [ "$app_version" = "$version" ] || fail "Chart appVersion $app_version does not match $version"
           [ "$chart_version" = "$version" ] || fail "Chart version $chart_version does not match $version"
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || fail "Only commits on main are released"
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.total_count')
-          [ "$passed" -gt 0 ] || fail "CI has not passed for $GITHUB_SHA on main yet; re-run this workflow once it has"
+          # release-please creates the tag the moment its release pull request
+          # merges, so CI on that commit may still be running. Wait for it, then
+          # refuse if it never passed.
+          for attempt in $(seq 1 60); do
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.total_count')
+            [ "$passed" -gt 0 ] && break
+            [ "$attempt" -lt 60 ] || fail "CI has not passed for $GITHUB_SHA on main; fix CI, then dispatch this workflow again"
+            sleep 20
+          done
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   build:
@@ -171,7 +185,7 @@ jobs:
         with:
           name: image-${{ matrix.name }}
           path: ${{ runner.temp }}/release
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: registry.jsc.fz-juelich.de
           username: ${{ secrets.JSC_REGISTRY_USER }}
@@ -254,7 +268,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write  # create the GitHub release
+      contents: write  # complete the GitHub release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -264,7 +278,7 @@ jobs:
           pattern: release-*
           path: digests
           merge-multiple: true
-      - name: Create the release
+      - name: Add the images and scans to the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.verify.outputs.version }}
@@ -291,4 +305,9 @@ jobs:
             echo "  --source-ref refs/tags/$GITHUB_REF_NAME --deny-self-hosted-runners"
             echo '```'
           } >> notes.md
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag digests/*.json
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+            gh release upload "$GITHUB_REF_NAME" digests/*.json --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag digests/*.json
+          fi

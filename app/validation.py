@@ -27,7 +27,30 @@ def without_unsafe_characters(value: str) -> str:
     return "".join(character for character in value if not is_unsafe_character(character))
 
 
-def _display_text(value: str) -> str:
+def normalize_email(email: str) -> str:
+    """The canonical form both sign-in methods compare."""
+    return email.strip().lower()
+
+
+def validated_email(value: str) -> str:
+    """The canonical form of an email address, or a ValueError.
+
+    Surrounding whitespace is removed, then exactly one '@' must separate a
+    non-empty local part from a non-empty domain, with no whitespace or
+    control characters left."""
+    email = normalize_email(value)
+    if any(character.isspace() or unicodedata.category(character).startswith("C") for character in email):
+        raise ValueError("Email must not contain whitespace or control characters")
+    if email.count("@") != 1 or not all(email.split("@")):
+        raise ValueError("Invalid email address")
+    return email
+
+
+def _display_text(value: str | None) -> str | None:
+    # Optional fields attach this validator to the whole "str | None" union,
+    # so the absent case reaches it too.
+    if value is None:
+        return None
     if has_unsafe_characters(value):
         raise ValueError("must not contain control or invisible formatting characters")
     return value

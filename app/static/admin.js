@@ -22,6 +22,14 @@ document.querySelectorAll('.datetime-date').forEach(el => {
     if (utc) el.textContent = toLocalDate(utc);
 });
 
+// Paging controls show only when there is more than one page.
+function setPager(name, page, hasMore) {
+    const previous = document.getElementById(name + 'Previous');
+    previous.disabled = page <= 1;
+    document.getElementById(name + 'Next').disabled = !hasMore;
+    previous.parentElement.hidden = page <= 1 && !hasMore;
+}
+
 function switchTab(tab) {
     const tabName = tab.dataset.tab;
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -33,11 +41,21 @@ function switchTab(tab) {
     if (tabName === 'users') {
         loadUsers();
     }
+    if (tabName === 'courses') {
+        loadCourses();
+    }
+    if (tabName === 'roles') {
+        loadRoles();
+    }
+    if (tabName === 'applications') {
+        loadApplications();
+    }
 }
 
 // Confirmations name the account by what identifies it: the OAuth subject
 // (a provider email may be unverified and shared) or the local email.
 function describeAccount(user) {
+    if (user.is_course_user) return `${user.email}, course user`;
     return user.unity_id
         ? `${user.name} <${user.email}>, OAuth subject ${user.unity_id}`
         : `${user.name} <${user.email}>, local account`;
@@ -46,16 +64,18 @@ function describeAccount(user) {
 async function loadUsers(page = 1) {
     const tbody = document.getElementById('usersTableBody');
     try {
-        const response = await fetch(`/api/admin/users?page=${page}&page_size=100`);
+        const params = new URLSearchParams({page, page_size: 100});
+        const search = document.getElementById('userSearch').value.trim();
+        if (search) params.set('q', search);
+        const response = await fetch(`/api/admin/users?${params}`);
         if (!response.ok) throw new Error('User listing failed');
         const users = await response.json();
         usersPage = page;
-        document.getElementById('usersPrevious').disabled = page <= 1;
-        document.getElementById('usersNext').disabled = response.headers.get('X-Has-More') !== 'true';
+        setPager('users', page, response.headers.get('X-Has-More') === 'true');
         document.getElementById('usersPage').textContent = `Page ${page}`;
         
         if (users.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" class="empty">No users</td></tr>';
+            tbody.innerHTML = `<tr><td colspan="6" class="empty">${search ? 'No users match' : 'No users'}</td></tr>`;
             return;
         }
         
@@ -64,18 +84,28 @@ async function loadUsers(page = 1) {
                 <td>${escapeHtml(user.email)}</td>
                 <td>${escapeHtml(user.name)}</td>
                 <td>
+                    ${user.is_course_user ? '<span class="badge badge-course" title="Created by a course invitation; cannot sign in">Course</span>' : ''}
                     ${user.has_password ? '<span class="badge badge-local">Local</span>' : ''}
                     ${user.unity_id
                         ? `<span class="badge badge-oauth">OAuth</span><code class="subject" title="OAuth subject">${escapeHtml(user.unity_id)}</code>`
                         : ''}
                 </td>
-                <td>${user.is_admin ? 'Yes' : 'No'}</td>
+                <td>
+                    ${user.roles.map(role => `<span class="badge ${role === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role)}</span>`).join('')}
+                    ${user.teacher_requested_at && !user.can_teach
+                        ? `<span class="badge badge-pending" title="Requested ${escapeHtml(new Date(user.teacher_requested_at).toLocaleString())}">Teacher requested</span>`
+                        : ''}
+                    ${user.roles.length === 0 && !user.teacher_requested_at ? '<span style="color:#999;">none</span>' : ''}
+                </td>
                 <td>${new Date(user.created_at).toLocaleString()}</td>
                 <td>
                     ${user.has_password
                         ? `<button class="btn btn-small" data-action="reset-password" data-id="${escapeHtml(user.id)}">Reset Password</button>`
                         : ''}
+                    ${user.is_course_user ? '' : `<button class="btn btn-small" data-action="edit-user-roles" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-roles="${escapeHtml(JSON.stringify(user.roles))}">Edit Roles</button>
                     <button class="btn btn-small" data-action="toggle-admin" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-admin="${user.is_admin}">${user.is_admin ? 'Remove Admin' : 'Make Admin'}</button>
+                    <button class="btn btn-small" data-action="toggle-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-teacher="${user.is_teacher}">${user.is_teacher ? 'Remove Teacher' : 'Make Teacher'}</button>
+                    ${user.teacher_requested_at ? `<button class="btn btn-small" data-action="decline-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Decline</button>` : ''}`}
                     <button class="btn btn-small btn-danger" data-action="revoke-credentials" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Revoke All Credentials</button>
                     <button class="btn btn-small btn-danger" data-action="delete-user" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Delete</button>
                 </td>
@@ -208,18 +238,21 @@ async function revokeCredentials(userId, account) {
 }
 
 async function restoreOAuthAccount() {
-    const subject = prompt('Enter the exact OAuth subject ID of the disabled account to restore:');
-    if (!subject || !confirm('Allow this OAuth subject to sign in again?')) return;
+    const email = (prompt('Email of the deleted account (the address it had when it was deleted):') || '').trim();
+    if (!email || !confirm(`Allow the deleted account with ${email} to sign in again? It starts as a new, empty account.`)) return;
     try {
         const response = await fetch('/api/admin/users/restore-oauth', {
             method: 'POST', headers: csrfHeaders({'Content-Type': 'application/json'}),
-            body: JSON.stringify({subject}),
+            body: JSON.stringify({email}),
         });
-        if (!response.ok) throw new Error('Restoration failed');
-        alert('OAuth account restored. The user can sign in again.');
+        if (!response.ok) throw new Error(await errorMessage(response));
+        const result = await response.json();
+        alert(result.deletions_lifted > 1
+            ? `${result.deletions_lifted} deleted accounts with this email may sign in again.`
+            : 'The account may sign in again.');
         loadUsers();
-    } catch {
-        alert('OAuth account restoration could not be completed.');
+    } catch (error) {
+        alert('Restoring the account failed: ' + error.message);
     }
 }
 
@@ -312,8 +345,379 @@ async function deleteOrphanedApplication(applicationId, name) {
     }
 }
 
+async function toggleTeacher(userId, account, isTeacher) {
+    const question = isTeacher
+        ? `Remove teacher rights from ${account}? Their running course is closed and its tokens revoked.`
+        : `Allow ${account} to run courses? They are told by email.`;
+    if (!confirm(question)) return;
+    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        headers: csrfHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({is_teacher: !isTeacher}),
+    });
+    if (!response.ok) alert('Teacher change failed: ' + await errorMessage(response));
+    loadUsers(usersPage);
+}
+
+async function declineTeacher(userId, account) {
+    if (!confirm(`Decline the teacher-role request of ${account}? They are not notified.`)) return;
+    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        headers: csrfHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({teacher_requested: false}),
+    });
+    if (!response.ok) alert('Decline failed: ' + await errorMessage(response));
+    loadUsers(usersPage);
+}
+
+// Roles: the built-in admin and teacher, and those administrators define.
+async function fetchRoles() {
+    const response = await fetch('/api/admin/roles');
+    if (!response.ok) throw new Error(await errorMessage(response));
+    return response.json();
+}
+
+function grantsText(role) {
+    const grants = [];
+    if (role.grants_admin) grants.push('administration');
+    if (role.grants_teaching) grants.push('teaching');
+    return grants.length ? grants.join(', ') : 'label only';
+}
+
+async function loadRoles() {
+    const tbody = document.getElementById('rolesTableBody');
+    try {
+        const roles = await fetchRoles();
+        tbody.innerHTML = roles.map(role => `
+            <tr>
+                <td><span class="badge ${role.name === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role.name)}</span>${role.builtin ? ' <small>built-in</small>' : ''}</td>
+                <td>${escapeHtml(role.description || '')}</td>
+                <td>${grantsText(role)}</td>
+                <td>${role.user_count}</td>
+                <td>${role.builtin ? '' : `
+                    <button class="btn btn-small" data-action="edit-role" data-role="${escapeHtml(JSON.stringify(role))}">Edit</button>
+                    <button class="btn btn-small btn-danger" data-action="delete-role" data-id="${escapeHtml(role.id)}" data-name="${escapeHtml(role.name)}" data-users="${role.user_count}">Delete</button>`}
+                </td>
+            </tr>
+        `).join('');
+    } catch (error) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty">Failed to load roles</td></tr>';
+    }
+}
+
+function editRole(role) {
+    document.getElementById('roleId').value = role.id;
+    document.getElementById('roleName').value = role.name;
+    document.getElementById('roleDescription').value = role.description || '';
+    document.getElementById('roleGrantsAdmin').checked = role.grants_admin;
+    document.getElementById('roleGrantsTeaching').checked = role.grants_teaching;
+    document.getElementById('roleFormTitle').textContent = `Edit Role ${role.name}`;
+    document.getElementById('roleSubmit').textContent = 'Save Role';
+    document.getElementById('roleCancel').style.display = '';
+    document.getElementById('roleName').focus();
+}
+
+function cancelRoleEdit() {
+    document.getElementById('roleForm').reset();
+    document.getElementById('roleId').value = '';
+    document.getElementById('roleFormTitle').textContent = 'Create Role';
+    document.getElementById('roleSubmit').textContent = 'Create Role';
+    document.getElementById('roleCancel').style.display = 'none';
+}
+
+document.getElementById('roleForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = document.getElementById('roleId').value;
+    const body = {
+        name: document.getElementById('roleName').value.trim(),
+        description: document.getElementById('roleDescription').value.trim(),
+        grants_admin: document.getElementById('roleGrantsAdmin').checked,
+        grants_teaching: document.getElementById('roleGrantsTeaching').checked,
+    };
+    if (id && !confirm(`Save role ${body.name}? Changes apply to everyone holding it; sessions end if administration changes, and courses close if teaching is removed.`)) return;
+    const response = await fetch(id ? `/api/admin/roles/${encodeURIComponent(id)}` : '/api/admin/roles', {
+        method: id ? 'PATCH' : 'POST',
+        headers: csrfHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+        alert('Saving the role failed: ' + await errorMessage(response));
+        return;
+    }
+    cancelRoleEdit();
+    loadRoles();
+});
+
+async function deleteRole(roleId, name, users) {
+    const holders = users === '0' ? '' : ` ${users} user(s) lose it and what it grants.`;
+    if (!confirm(`Delete role ${name}?${holders}`)) return;
+    const response = await fetch(`/api/admin/roles/${encodeURIComponent(roleId)}`, {
+        method: 'DELETE',
+        headers: csrfHeaders(),
+    });
+    if (!response.ok) alert('Deleting the role failed: ' + await errorMessage(response));
+    loadRoles();
+}
+
+let _rolesModalUserId = null;
+
+async function openUserRoles(userId, account, held) {
+    let roles;
+    try {
+        roles = await fetchRoles();
+    } catch (error) {
+        alert('Failed to load roles: ' + error.message);
+        return;
+    }
+    _rolesModalUserId = userId;
+    document.getElementById('rolesModalAccount').textContent = account;
+    document.getElementById('rolesModalChoices').innerHTML = roles.map(role => `
+        <label class="role-choice">
+            <input type="checkbox" value="${escapeHtml(role.name)}" ${held.includes(role.name) ? 'checked' : ''}>
+            <span class="badge ${role.name === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role.name)}</span>
+            <small>${escapeHtml(grantsText(role))}${role.description ? ' — ' + escapeHtml(role.description) : ''}</small>
+        </label>
+    `).join('');
+    document.getElementById('rolesModal').style.display = 'flex';
+}
+
+function closeUserRoles() {
+    document.getElementById('rolesModal').style.display = 'none';
+    _rolesModalUserId = null;
+}
+
+async function submitUserRoles() {
+    const userId = _rolesModalUserId;
+    if (!userId) return;
+    const roles = [...document.querySelectorAll('#rolesModalChoices input:checked')].map(input => input.value);
+    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/roles`, {
+        method: 'PUT',
+        headers: csrfHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({roles}),
+    });
+    if (!response.ok) {
+        alert('Role change failed: ' + await errorMessage(response));
+        return;
+    }
+    closeUserRoles();
+    const self = document.querySelector('meta[name="current-user-id"]').content;
+    const updated = await response.json();
+    if (userId === self && !updated.can_administer) {
+        window.location.href = '/';
+        return;
+    }
+    loadUsers(usersPage);
+}
+
+let coursesPage = 1;
+
+async function loadCourses(page = 1) {
+    const tbody = document.getElementById('coursesTableBody');
+    try {
+        const response = await fetch(`/api/admin/courses?page=${page}&page_size=100`);
+        if (!response.ok) throw new Error(await errorMessage(response));
+        const courses = await response.json();
+        coursesPage = page;
+        setPager('courses', page, response.headers.get('X-Has-More') === 'true');
+        if (courses.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" class="empty">No courses</td></tr>';
+            return;
+        }
+        tbody.innerHTML = courses.map(course => `
+            <tr>
+                <td>${escapeHtml(course.name)}</td>
+                <td>${course.teacher_email ? `${escapeHtml(course.teacher_name)} &lt;${escapeHtml(course.teacher_email)}&gt;` : '<span class="muted">deleted</span>'}</td>
+                <td>${toLocalDate(course.starts_at)} – ${toLocalDateTime(course.ends_at)}</td>
+                <td>${course.seats_claimed} / ${course.max_seats}</td>
+                <td>${adminQuotaText(course)}</td>
+                <td>${course.suspended_at ? `Closed: ${escapeHtml(course.suspended_reason || '')}` : (course.active ? 'Active' : 'Ended')}</td>
+                <td>${course.active ? `<button class="btn btn-small" data-action="approve-quota" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}" data-student="${(course.quota_status === 'approved' ? course.student_limit : course.requested_student_limit) ?? ''}" data-course="${(course.quota_status === 'approved' ? course.course_limit : course.requested_course_limit) ?? ''}" data-rate="${course.rate_k ?? ''}">${course.quota_status === 'approved' ? 'Change quota' : 'Approve quota'}</button>` : ''}
+                    ${course.active && course.quota_status === 'pending' ? `<button class="btn btn-small btn-danger" data-action="reject-quota" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}">Reject quota</button>` : ''}
+                    <button class="btn btn-small" data-action="course-invitations" data-id="${escapeHtml(course.id)}">Students</button>
+                    ${course.active
+                    ? `<button class="btn btn-small btn-danger" data-action="suspend-course" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}">Suspend</button>`
+                    : ''}
+                    <button class="btn btn-small btn-danger" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}" data-active="${course.active}">Delete</button></td>
+            </tr>
+            <tr id="course-invitations-${escapeHtml(course.id)}" hidden><td colspan="7"></td></tr>`).join('');
+    } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty">Failed to load courses</td></tr>';
+    }
+}
+
+async function deleteCourse(courseId, name, active) {
+    const warning = active ? ' It is still running: its students\' tokens stop working at once.' : '';
+    if (!confirm(`Delete "${name}" with its tokens, students and invitations?${warning} This cannot be undone.`)) return;
+    const response = await fetch(`/api/admin/courses/${encodeURIComponent(courseId)}`, {
+        method: 'DELETE', headers: csrfHeaders(),
+    });
+    if (!response.ok) alert(`Failed to delete course: ${await errorMessage(response)}`);
+    loadCourses(coursesPage);
+}
+
+async function toggleCourseInvitations(courseId) {
+    const row = document.getElementById(`course-invitations-${courseId}`);
+    row.hidden = !row.hidden;
+    if (row.hidden) return;
+    const cell = row.querySelector('td');
+    const [seatsResponse, response] = await Promise.all([
+        fetch(`/api/admin/courses/${encodeURIComponent(courseId)}/seats`),
+        fetch(`/api/admin/courses/${encodeURIComponent(courseId)}/invitations`),
+    ]);
+    if (!response.ok || !seatsResponse.ok) {
+        cell.textContent = `Failed to load students: ${await errorMessage(response.ok ? seatsResponse : response)}`;
+        return;
+    }
+    const seats = await seatsResponse.json();
+    const invitations = await response.json();
+    const students = seats.length === 0 ? '<p class="muted">Nobody has joined yet.</p>' : `
+        <h4>Students</h4>
+        <table><thead><tr><th>Student</th><th>Joined</th><th>Via</th><th>Token</th><th>Last used</th><th>Uses</th></tr></thead><tbody>
+        ${seats.map(seat => `
+            <tr>
+                <td>${escapeHtml(seat.student_name)} &lt;${escapeHtml(seat.student_email)}&gt;
+                    ${seat.course_user ? '<span class="badge badge-course">Course</span>' : ''}</td>
+                <td>${toLocalDateTime(seat.claimed_at)}</td>
+                <td>${seat.joined_via === 'invitation' ? 'invitation' : 'shared link'}</td>
+                <td>${escapeHtml(seat.token_status)}</td>
+                <td>${seat.last_used_at ? toLocalDateTime(seat.last_used_at) : 'Never'}</td>
+                <td>${seat.use_count}</td>
+            </tr>`).join('')}
+        </tbody></table>`;
+    cell.innerHTML = students + (invitations.length === 0 ? '' : '<h4>Invitations</h4>') + (invitations.length === 0 ? '' : `
+        <table><thead><tr><th>Address</th><th>State</th><th>Token</th><th>Uses</th><th>Link (testing)</th></tr></thead><tbody>
+        ${invitations.map(invitation => `
+            <tr>
+                <td>${escapeHtml(invitation.email)}${invitation.claimed_by_name ? ` (${escapeHtml(invitation.claimed_by_name)})` : ''}</td>
+                <td>${invitation.status === 'deleted' ? 'account deleted' : escapeHtml(invitation.status)}${invitation.delivery_failed ? ' (not delivered)' : ''}</td>
+                <td>${escapeHtml(invitation.token_status || '')}</td>
+                <td>${invitation.use_count}</td>
+                <td>${invitation.link ? `<a href="${escapeHtml(invitation.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(invitation.link)}</a>` : ''}</td>
+            </tr>`).join('')}
+        </tbody></table>`);
+}
+
+function quotaLimit(value) {
+    return value === null || value === undefined ? 'no limit' : Number(value).toLocaleString();
+}
+
+function adminQuotaText(course) {
+    const requested = `requested ${quotaLimit(course.requested_student_limit)} / student, ${quotaLimit(course.requested_course_limit)} / course`;
+    if (course.quota_status === 'approved') {
+        return `Approved: ${quotaLimit(course.student_limit)} / student, ${quotaLimit(course.course_limit)} / course, rateK ${course.rate_k ?? '–'}`;
+    }
+    if (course.quota_status === 'rejected') {
+        return `Rejected${course.quota_review_note ? `: ${escapeHtml(course.quota_review_note)}` : ''}<br><span class="muted">${requested}</span>`;
+    }
+    return `<strong>Pending</strong><br><span class="muted">${requested}</span>`;
+}
+
+function askNumber(question, current, check) {
+    const answer = prompt(question, current);
+    if (answer === null) return undefined;
+    if (answer.trim() === '') return null;
+    const value = Number(answer);
+    if (!check(value)) {
+        alert('That value is not allowed');
+        return undefined;
+    }
+    return value;
+}
+
+async function approveQuota(el) {
+    const whole = (value) => Number.isInteger(value) && value >= 1;
+    const studentLimit = askNumber(`Tokens per student for "${el.dataset.name}" (empty: no limit)`, el.dataset.student, whole);
+    if (studentLimit === undefined) return;
+    const courseLimit = askNumber('Tokens for the whole course (empty: no limit)', el.dataset.course, whole);
+    if (courseLimit === undefined) return;
+    const rateK = askNumber('rateK, the rate-limit factor for students, between 0 and 1 (empty: default)', el.dataset.rate,
+        (value) => value > 0 && value < 1);
+    if (rateK === undefined) return;
+    const body = {student_limit: studentLimit, course_limit: courseLimit};
+    if (rateK !== null) body.rate_k = rateK;
+    const response = await fetch(`/api/admin/courses/${encodeURIComponent(el.dataset.id)}/quota/approve`, {
+        method: 'POST', headers: csrfHeaders({'Content-Type': 'application/json'}), body: JSON.stringify(body),
+    });
+    if (!response.ok) alert(`Quota not approved: ${await errorMessage(response)}`);
+    loadCourses(coursesPage);
+}
+
+async function rejectQuota(el) {
+    const note = prompt(`Why is the quota of "${el.dataset.name}" rejected? The teacher sees this note.`);
+    if (!note) return;
+    const response = await fetch(`/api/admin/courses/${encodeURIComponent(el.dataset.id)}/quota/reject`, {
+        method: 'POST', headers: csrfHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({note}),
+    });
+    if (!response.ok) alert(`Quota not rejected: ${await errorMessage(response)}`);
+    loadCourses(coursesPage);
+}
+
+async function suspendCourse(courseId, name) {
+    if (!confirm(`Suspend "${name}" and revoke all its tokens? This cannot be undone.`)) return;
+    const response = await fetch(`/api/admin/courses/${encodeURIComponent(courseId)}/suspend`, {
+        method: 'POST', headers: csrfHeaders(),
+    });
+    if (!response.ok) alert(`Failed to suspend course: ${await errorMessage(response)}`);
+    loadCourses(coursesPage);
+}
+
+let applicationsPage = 1;
+
+async function loadApplications(page = 1) {
+    const tbody = document.getElementById('applicationsTableBody');
+    try {
+        const params = new URLSearchParams({page, page_size: 100});
+        const search = document.getElementById('applicationSearch').value.trim();
+        if (search) params.set('q', search);
+        const response = await fetch(`/api/admin/applications?${params}`);
+        if (!response.ok) throw new Error(await errorMessage(response));
+        const applications = await response.json();
+        applicationsPage = page;
+        setPager('applications', page, response.headers.get('X-Has-More') === 'true');
+        if (applications.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="6" class="empty">${search ? 'No applications match' : 'No applications'}</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = applications.map(application => `
+            <tr>
+                <td>${escapeHtml(application.name)}${application.description ? `<br><span class="muted">${escapeHtml(application.description)}</span>` : ''}</td>
+                <td>${application.orphaned_at
+                    ? `<strong>No owner</strong> since ${toLocalDate(application.orphaned_at)}`
+                    : application.owners.map(escapeHtml).join('<br>')}</td>
+                <td>${application.members}</td>
+                <td>${application.tokens} (${application.active_tokens})</td>
+                <td>${toLocalDate(application.created_at)}</td>
+                <td>${application.orphaned_at ? `
+                    <button class="btn btn-small" data-action="take-over-application" data-id="${escapeHtml(application.id)}" data-name="${escapeHtml(application.name)}">Take over</button>
+                    <button class="btn btn-small btn-danger" data-action="delete-orphaned-application" data-id="${escapeHtml(application.id)}" data-name="${escapeHtml(application.name)}">Delete</button>` : ''}</td>
+            </tr>`).join('');
+    } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty">Failed to load applications</td></tr>';
+    }
+}
+
+document.getElementById('applicationSearchForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    loadApplications();
+});
+
 registerActions({
     'switch-tab': (el) => switchTab(el),
+    'applications-previous': () => loadApplications(Math.max(1, applicationsPage - 1)),
+    'applications-next': () => loadApplications(applicationsPage + 1),
+    'clear-application-search': () => {
+        document.getElementById('applicationSearch').value = '';
+        loadApplications();
+    },
+    'decline-teacher': (el) => declineTeacher(el.dataset.id, el.dataset.account),
+    'toggle-teacher': (el) => toggleTeacher(el.dataset.id, el.dataset.account, el.dataset.teacher === 'true'),
+    'approve-quota': (el) => approveQuota(el),
+    'reject-quota': (el) => rejectQuota(el),
+    'suspend-course': (el) => suspendCourse(el.dataset.id, el.dataset.name),
+    'course-invitations': (el) => toggleCourseInvitations(el.dataset.id),
+    'delete-course': (el) => deleteCourse(el.dataset.id, el.dataset.name, el.dataset.active === 'true'),
+    'courses-previous': () => loadCourses(Math.max(1, coursesPage - 1)),
+    'courses-next': () => loadCourses(coursesPage + 1),
     'take-over-application': (el) => takeOverApplication(el.dataset.id, el.dataset.name),
     'delete-orphaned-application': (el) => deleteOrphanedApplication(el.dataset.id, el.dataset.name),
     'delete-revoked': () => deleteRevokedTokens(),
@@ -326,6 +730,16 @@ registerActions({
     'restore-oauth': () => restoreOAuthAccount(),
     'users-previous': () => loadUsers(Math.max(1, usersPage - 1)),
     'users-next': () => loadUsers(usersPage + 1),
+    'clear-user-search': () => {
+        document.getElementById('userSearch').value = '';
+        loadUsers();
+    },
+    'edit-role': (el) => editRole(JSON.parse(el.dataset.role)),
+    'delete-role': (el) => deleteRole(el.dataset.id, el.dataset.name, el.dataset.users),
+    'cancel-role-edit': () => cancelRoleEdit(),
+    'edit-user-roles': (el) => openUserRoles(el.dataset.id, el.dataset.account, JSON.parse(el.dataset.roles)),
+    'submit-user-roles': () => submitUserRoles(),
+    'close-user-roles': () => closeUserRoles(),
     'toggle-password': () => togglePasswordVisibility(),
     'submit-password': () => submitPasswordReset(),
     'close-password': () => closePasswordModal(),
@@ -333,4 +747,9 @@ registerActions({
 
 document.getElementById('newPasswordInput').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') submitPasswordReset();
+});
+
+document.getElementById('userSearchForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    loadUsers();
 });

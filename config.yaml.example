@@ -97,6 +97,7 @@ rate_limits:
   storage_timeout_seconds: 0.5
   preauth: "240/minute"
   local_login_account: "5/minute"
+  local_login_account_sustained: "30/hour"
   # Unauthenticated endpoints, per client IP. Many users may share one
   # address (campus NAT, VPN, a course), so keep these generous.
   pages: "120/minute"
@@ -108,10 +109,58 @@ rate_limits:
   session: "30/minute"
   account_delete: "5/minute"
   admin: "120/minute"
+  # Joining a course through its link, per signed-in user.
+  course_join: "10/minute"
+  # Sending or resending course invitations, per teacher.
+  course_invite: "10/minute"
+  # The apps' key hand-off, per client IP: starting a request and polling it.
+  key_request_start: "10/minute"
+  key_request_poll: "120/minute"
   # POST /api/v1/auth/validate, per client IP. List the API gateway's
   # addresses or CIDRs in token_validation_exempt so its traffic is never limited.
   token_validation: "600/minute"
   token_validation_exempt: []
+
+courses:
+  # Teachers (granted by an admin) share a join link; each student who signs
+  # in and opens it gets one token, valid for the course's dates only.
+  enabled: false
+  max_days: 21
+  max_seats: 60
+  max_active_per_teacher: 1
+  max_days_ahead: 180
+  join_code_bytes: 24
+  # Days after a course ends before purge-course-tokens deletes its tokens.
+  retention_days: 30
+  # Mailed invitations (need smtp.enabled). Teachers start from this text and
+  # may edit it; the link, the dates and a footer naming the teacher are added.
+  # invitation_subject: "..."
+  # invitation_body: "..."
+  # Appended to every invitation; teachers cannot change it. Placeholders:
+  # {course} {start} {end} {link} {app_name} {teacher_name} {teacher_email};
+  # {link} is required.
+  # invitation_footer: "..."
+  invitation_max_body_chars: 4000
+  # For testing only: let administrators see unused invitation links.
+  admin_can_view_invitation_links: false
+  # Sends per invitation, the first included.
+  max_invitation_sends: 3   # 0: no limit (testing)
+  # Students get tokens only once an administrator approved the course's quota
+  # (tokens per student and per course), which the teacher requests.
+  require_quota_approval: true
+  # Users may ask for the teacher role on their dashboard.
+  allow_teacher_requests: true
+  # Mail (needs smtp.enabled) admins about role requests, new courses and quota
+  # requests, and the requester when the role is granted or a quota decided.
+  notify_by_mail: true
+  max_student_limit: 10000000
+  max_course_limit: 1000000000
+  # Multiplies the gateway's rate limits for students (policy.rateK), in (0, 1);
+  # administrators may set another value per course.
+  default_rate_k: 0.5
+  # Bump terms_version when terms_text changes; courses record the version accepted.
+  terms_version: "1"
+  # terms_text: "..."
 
 admin:
   # OAuth subject IDs granted admin ONLY at first account creation. Preferred: the
@@ -120,6 +169,17 @@ admin:
   # Emails granted admin ONLY at first account creation, when the provider marks the email
   # verified (email_verified: true) or oauth.trust_provider_emails is true.
   admin_emails: []
+
+admin_panel:
+  # Tokens per page in the admin Tokens tab (10-500).
+  token_page_size: 100
+  # Matches per page in the admin token search (10-500).
+  token_search_page_size: 50
+
+roles:
+  # Roles administrators may define in the admin panel (Roles tab), beyond
+  # the built-in admin and teacher (1-1000).
+  max_roles: 50
 
 smtp:
   # Email the administrators when an application loses its last owner.

@@ -156,11 +156,16 @@ Limits use the [limits](https://limits.readthedocs.io/) syntax, such as
 | `oauth_callback` | `60/minute` | OAuth callback, per address. |
 | `local_login` | `10/minute` | Password sign-in attempts per address. |
 | `local_login_account` | `5/minute` | Password sign-in attempts per account. Fails closed when Redis is unavailable. |
+| `local_login_account_sustained` | `30/hour` | A second, longer per-account window, so slow guessing spread over many addresses is also bounded. Fails closed like the above. |
 | `tokens_read` | `60/minute` | Token listing, per user. |
 | `tokens_write` | `30/minute` | Token changes, per user. |
 | `session` | `30/minute` | Logout, per user. |
 | `account_delete` | `5/minute` | Account deletion, per user. |
 | `admin` | `120/minute` | Administration, per user. |
+| `course_join` | `10/minute` | Joining a course through its link, per user. |
+| `course_invite` | `10/minute` | Sending or resending course invitations, per teacher. |
+| `key_request_start` | `10/minute` | Starting an app's key hand-off (`POST /api/v1/key-requests`), per address. |
+| `key_request_poll` | `120/minute` | Polling a key hand-off, per address (each request also enforces its own 2-second interval). |
 | `token_validation` | `600/minute` | Validation API, per address; also its admission budget. |
 | `token_validation_exempt` | `[]` | Addresses or networks (for example the API gateway) exempt from validation limits. |
 
@@ -174,6 +179,24 @@ in the admin panel. See [Administration](operations/administration.md).
 | --- | --- | --- |
 | `admin_subjects` | `[]` | OAuth subjects. Preferred: a subject cannot be chosen by the user. |
 | `admin_emails` | `[]` | Emails, honoured only when the provider marks the email verified (or `oauth.trust_provider_emails`). |
+
+## `admin_panel`
+
+Page sizes in the admin panel.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `token_page_size` | `100` | Tokens per page in the **Tokens** tab, 10–500. |
+| `token_search_page_size` | `50` | Matches per page in the token search, 10–500. |
+
+## `roles`
+
+Roles administrators define on the admin panel's **Roles** tab, beyond the
+built-in `admin` and `teacher`.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `max_roles` | `50` | How many roles may be defined, 1–1000. One user can hold at most this many defined roles; the built-in `admin` and `teacher` are not counted. |
 
 ## `smtp`
 
@@ -218,9 +241,54 @@ new warning cycle: the stored threshold is cleared, so the reminders are sent
 again as the new expiry approaches. Rotating a token without changing its
 expiry keeps the state and sends nothing.
 
+## `courses`
+
+Courses let a teacher hand out short-lived tokens to a class. An administrator
+marks an account as a teacher (Users tab of the admin panel); the teacher
+creates a course with a date range and a number of seats and gets a join link.
+Each student signs in, opens the link and gets one course token,
+`<token_prefix>-course-<hex>`, valid from the first day (00:00 UTC) until the
+end of the last day. See the [user guide](user-guide.md#courses).
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `enabled` | `false` | Offer courses. While false the course pages and API answer 404. |
+| `max_days` | `21` | Longest course, first to last day inclusive. |
+| `max_seats` | `60` | Most seats a course may have. A claimed seat is never given back. |
+| `max_active_per_teacher` | `1` | Courses a teacher may run (scheduled or running, not closed) at once. |
+| `max_days_ahead` | `180` | How far ahead a course may start. |
+| `join_code_bytes` | `24` | Random bytes in a join link's code. |
+| `retention_days` | `30` | Days after a course ends before `purge-course-tokens` deletes its tokens. Courses and seats are kept as a record. |
+| `invitation_subject` | `Blablador access for the course {course}` | Default subject of mailed invitations; teachers may edit it. `{course}` becomes the course name, and a subject without the name gets `[course name]` in front, so every invitation names its course. |
+| `invitation_body` | (built-in text) | Default message of mailed invitations; teachers may edit it. The personal link, the course dates and a footer naming the teacher are always appended, and replies go to the teacher. |
+| `invitation_footer` | (built-in text) | Appended to every invitation after the teacher's text; teachers cannot change it. Placeholders: `{course}`, `{start}` and `{end}` (first and last day), `{link}`, `{app_name}`, `{teacher_name}`, `{teacher_email}`. Must contain `{link}`; other placeholders are refused. |
+| `invitation_max_body_chars` | `4000` | Longest message a teacher may write. |
+| `admin_can_view_invitation_links` | `false` | For testing: keep each unused invitation's link so administrators can open it (admin Courses tab, Invitations). Otherwise links are stored only as hashes. Keep off in production. |
+| `max_invitation_sends` | `3` | How often one invitation may be sent (resends and reissues included). `0` means no limit, for testing; `rate_limits.course_invite` still limits how fast a teacher sends. |
+| `require_quota_approval` | `true` | Students get tokens (join link or invitation) only after an administrator approved the course's quota. Teachers request a limit per student and per course; administrators approve it as requested or changed, or reject it with a note. When false, the request applies at once. Courses created before quotas count as approved, without limits. |
+| `allow_teacher_requests` | `true` | Signed-in users without the teacher role see "Request teacher role" on their dashboard. The request is listed in the admin Users tab, where "Make Teacher" grants it and "Decline" removes it. |
+| `notify_by_mail` | `true` | With `smtp.enabled`, mail the administrators (admin accounts and `admin.admin_emails`) about teacher-role requests, new courses and quota requests, and mail the user when the teacher role is granted or the course quota is approved or rejected (with the note). |
+| `max_student_limit` | `10000000` | Largest token limit per student a teacher may request or an administrator grant. |
+| `max_course_limit` | `1000000000` | Largest token limit per course. |
+| `default_rate_k` | `0.5` | Rate-limit multiplier for students, strictly between 0 and 1, reported to the gateway as `policy.rateK`. Administrators may set another value per course when approving. |
+| `terms_version` | `"1"` | Version of the teacher terms, stored with each course. Change it together with `terms_text`. |
+| `terms_text` | (built-in text) | Terms a teacher must accept to create a course. |
+
+Teachers can also have the service mail invitations (requires `smtp.enabled`).
+Each address gets its own single-use link that holds a seat until it is used or
+cancelled, so a course never has more invitations than seats. The link is not
+tied to the address: students may sign in with any account.
+
+Course tokens do not count towards `tokens.max_tokens_per_user`, cannot be
+renewed or rotated. Closing a course (by its
+teacher, an administrator, removing the teacher role or deleting the teacher's
+account) revokes all its tokens and disables its link. The chart's
+`coursePurge` CronJob runs `python -m app.manage purge-course-tokens` daily.
+
 ## `blablador`
 
 | Key | Default | Description |
 | --- | --- | --- |
 | `api_url` | `https://ptj.blablador.fz-juelich.de` | Reserved; not used by this release. |
+| `test_url` | `""` | What the "Try it" command on token pages calls: `curl <test_url> -H "Authorization: Bearer <token>"`. Empty means this service's own `<app.api_url>/api/v1/user`, which checks the token and names its owner. Set it to an endpoint of the Blablador API only if that endpoint rejects invalid tokens. Must be an `http(s)` URL without spaces, quotes, `$` or backticks, so the command is safe to paste. |
 | `models` | `[]` | Reserved; not used by this release. |

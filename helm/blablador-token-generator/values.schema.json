@@ -306,6 +306,9 @@
             "local_login_account": {
               "type": "string"
             },
+            "local_login_account_sustained": {
+              "type": "string"
+            },
             "preauth": {
               "type": "string"
             },
@@ -337,6 +340,18 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "course_join": {
+              "type": "string"
+            },
+            "course_invite": {
+              "type": "string"
+            },
+            "key_request_start": {
+              "type": "string"
+            },
+            "key_request_poll": {
+              "type": "string"
             }
           },
           "type": "object"
@@ -355,6 +370,33 @@
                 "type": "string"
               },
               "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "admin_panel": {
+          "additionalProperties": false,
+          "properties": {
+            "token_page_size": {
+              "maximum": 500,
+              "minimum": 10,
+              "type": "integer"
+            },
+            "token_search_page_size": {
+              "maximum": 500,
+              "minimum": 10,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "roles": {
+          "additionalProperties": false,
+          "properties": {
+            "max_roles": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           "type": "object"
@@ -419,6 +461,106 @@
             }
           }
         },
+        "courses": {
+          "additionalProperties": false,
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "max_days": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365
+            },
+            "max_seats": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "max_active_per_teacher": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "max_days_ahead": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 365
+            },
+            "join_code_bytes": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 64
+            },
+            "retention_days": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3650
+            },
+            "require_quota_approval": {
+              "type": "boolean"
+            },
+            "allow_teacher_requests": {
+              "type": "boolean"
+            },
+            "notify_by_mail": {
+              "type": "boolean"
+            },
+            "max_student_limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_course_limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "default_rate_k": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1
+            },
+            "terms_version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "terms_text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "invitation_subject": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "invitation_body": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "invitation_max_body_chars": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 20000
+            },
+            "max_invitation_sends": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "invitation_footer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000,
+              "pattern": "\\{link\\}"
+            },
+            "admin_can_view_invitation_links": {
+              "type": "boolean"
+            }
+          }
+        },
         "blablador": {
           "additionalProperties": false,
           "properties": {
@@ -460,6 +602,10 @@
                 "type": "object"
               },
               "type": "array"
+            },
+            "test_url": {
+              "type": "string",
+              "maxLength": 500
             }
           },
           "type": "object"
@@ -657,6 +803,22 @@
       "type": "object"
     },
     "expiryReminders": {
+      "additionalProperties": false,
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resources": {
+          "type": "object"
+        }
+      }
+    },
+    "coursePurge": {
       "additionalProperties": false,
       "type": "object",
       "properties": {

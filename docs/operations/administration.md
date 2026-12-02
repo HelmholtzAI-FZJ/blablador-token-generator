@@ -13,8 +13,9 @@ Administrator rights are stored per account in the database.
   provider-verified email in `admin.admin_emails`.
 - **Afterwards**, these lists have no effect: removing someone from them does
   not demote them, and adding someone does not promote an existing account.
-  Use **Make Admin** / **Remove Admin** in the **Users** tab. A role change
-  signs the account out everywhere.
+  Use **Make Admin** / **Remove Admin** in the **Users** tab, or give the
+  account a [role](#roles-tab) that grants administration. A change of
+  administrator rights signs the account out everywhere.
 - The **last administrator who can sign in** cannot be demoted or deleted.
   Only accounts with a sign-in method the deployment offers count: OAuth
   accounts while OAuth is configured, local accounts with a password while
@@ -52,11 +53,17 @@ OAuth accounts cannot have passwords.
 
 ## Tokens tab
 
-Lists every token, newest first, 100 per page, with its owner. Administrators
+Lists every token, newest first, 100 per page (`admin_panel.token_page_size`), with its owner. Administrators
 can revoke or delete any token, and **Delete Revoked** removes all revoked
 tokens at once.
 
-**Search** finds the owner of a token value someone reports (for example one
+**Search** matches, case-insensitively, part of the token name, the
+application name, or the name or email of the owner (or, for an application
+token, its creator), so all tokens of one user or one application can be
+listed at once. Matches are shown newest first, 50 per page
+(`admin_panel.token_search_page_size`).
+
+It also finds the owner of a token value someone reports (for example one
 found in a public repository): paste the value; it is hashed and compared,
 sent in the request body and never logged. Then revoke it and inform the
 owner.
@@ -65,22 +72,47 @@ owner.
 
 | Action | Effect |
 | --- | --- |
-| **Make Admin** / **Remove Admin** | Changes the role; the account's sessions end. |
+| **Edit Roles** | Choose every role the account holds, built-in (`admin`, `teacher`) and defined. Sessions end if administrator rights change; active courses close if teaching is removed. |
+| **Make Admin** / **Remove Admin** | Changes the built-in `admin` role; the account's sessions end. |
 | **Reset Password** | Local accounts only; sessions end. |
 | **Revoke All Credentials** | Revokes every token of the account and ends its sessions. The person can sign in again and create new tokens. |
 | **Delete** | Deletes the account and its tokens and records a deletion. The account cannot sign in again until restored. |
-| **Restore Disabled OAuth Account** | Lets a deleted OAuth subject sign in again. They get a new, empty account. |
+| **Restore Deleted Account** | Give the email a deleted OAuth account had when it was deleted; it may sign in again, as a new, empty account. If several deleted accounts had that email, all are restored. |
 
 The OAuth subject shown under each OAuth account identifies it; the email
 does not: the identity provider may report an unverified address, and two
 accounts can show the same one. Confirmation dialogs therefore name the
 account's name, email and subject. The subject is also what `admin_subjects`
-and **Restore** expect. Record it before deleting an account you might restore
-later: deletion records keep only a keyed hash of it. The audit log refers to
-deleted and restored identities by a short keyed reference (`identity=oauth:…`)
-that is the same in both events.
+expects. **Restore** goes by email, which you know without having recorded
+anything: deletion records keep keyed hashes of the subject and the email, and
+the email is matched against the hash. (The API also restores by exact
+subject.) The audit log refers to deletions and subject restorations by a
+short keyed reference (`identity=oauth:…`), and to restorations by email by
+`identity=email:…`.
 
 Deleting an account here does not affect the person's identity provider
 account, and the identity provider disabling a person does not delete their
 account here. Connect both in your leaver process; see
 [Incident response](incidents.md#someone-leaves-the-organisation).
+
+## Roles tab
+
+Beyond the built-in `admin` and `teacher` roles, administrators can define
+their own, such as `operator` or `maintainer`, and give them to accounts with
+**Edit Roles** on the Users tab. Each role can grant:
+
+- **administration**: the admin panel and API, exactly like `admin`;
+- **teaching**: running courses, exactly like `teacher`;
+- or nothing, as a label.
+
+Names are 1–32 lowercase letters, digits, `-` or `_`, starting with a letter.
+At most [`roles.max_roles`](../configuration.md#roles) roles can be defined, and
+one account can hold at most that many defined roles; the built-in `admin` and
+`teacher` are not counted. The built-in roles cannot be renamed, changed or
+deleted.
+
+Changing what a role grants, or deleting it, applies to everyone holding it:
+their sessions end when administrator rights change, and their active courses
+close when they no longer may teach. A change that would leave no
+administrator who can sign in is refused. Administrators reached through a
+role also receive administrator mail. Course users cannot hold roles.

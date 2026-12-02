@@ -535,7 +535,7 @@ class TestSessionsAndSignIn:
 class TestAdministration:
     @pytest.mark.asyncio
     async def test_admins_who_cannot_sign_in_do_not_count(self, test_db, monkeypatch):
-        from app.api.admin import is_last_admin
+        from app.access import is_last_admin
         from app.auth import hash_password
         from app.config import get_config
         from app.models import User
@@ -593,7 +593,7 @@ class TestAdministration:
         reference = identity_reference(subject="audited-user")
         assert any("action=update_user" in line and "was_admin=False is_admin=True" in line for line in lines)
         assert any("action=list_users" in line for line in lines)
-        assert any("action=search_token found=False" in line for line in lines)
+        assert any("action=search_token page=1 matches=0" in line for line in lines)
         assert any("action=delete_user" in line and f"identity={reference}" in line for line in lines)
         assert any("action=restore_oauth_identity" in line and f"identity={reference}" in line for line in lines)
         assert not any("audited-user" in line for line in lines)

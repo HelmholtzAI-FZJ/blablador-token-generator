@@ -9,6 +9,7 @@ from app.auth import normalize_email
 from app.config import get_config
 from app.mailer import send_mail_later
 from app.models import Application, ApplicationMember, ROLE_OWNER, User
+from app.roles import admin_condition
 from app.timeutil import utcnow
 
 logger = logging.getLogger("token_generator.audit")
@@ -92,7 +93,7 @@ async def orphan_applications_left_by(db: AsyncSession, user: User) -> list[Appl
 
 
 async def admin_recipients(db: AsyncSession) -> list[str]:
-    emails = (await db.execute(select(User.email).where(User.is_admin.is_(True)))).scalars().all()
+    emails = (await db.execute(select(User.email).where(admin_condition()))).scalars().all()
     configured = get_config().admin.admin_emails
     return sorted({normalize_email(e) for e in [*emails, *configured] if e})
 

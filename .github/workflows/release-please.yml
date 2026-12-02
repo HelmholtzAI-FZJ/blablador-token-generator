@@ -1,0 +1,47 @@
+name: Release PR
+
+# Conventional commits on main (a squash-merged pull request title is the
+# commit message) make release-please keep a "chore: release X.Y.Z" pull
+# request open that bumps pyproject.toml, app/__init__.py, the chart and
+# CHANGELOG.md. Merging it creates the tag and the GitHub release; the release
+# workflow then publishes and attaches the digests.
+#
+# RELEASE_PLEASE_TOKEN is required: a fine-grained personal access token with
+# contents and pull requests write. GitHub does not start workflows for a pull
+# request created with GITHUB_TOKEN, so a release pull request authored by the
+# bot would have no CI runs, never satisfy the required checks of the main
+# ruleset, and never merge.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+    steps:
+      - name: Require a token that starts workflows
+        if: ${{ env.RELEASE_PLEASE_TOKEN == '' }}
+        run: |
+          echo "::error::RELEASE_PLEASE_TOKEN is not set. A release pull request created with GITHUB_TOKEN starts no workflow runs, so it cannot satisfy the required checks and would never merge. Create a fine-grained personal access token with contents and pull requests write and store it as the RELEASE_PLEASE_TOKEN secret."
+          exit 1
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ env.RELEASE_PLEASE_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

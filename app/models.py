@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import String, DateTime, Boolean, CheckConstraint, ForeignKey, Index, Integer, UniqueConstraint, text
+from sqlalchemy import BigInteger, String, DateTime, Boolean, Float, CheckConstraint, Column, ForeignKey, Index, Integer, Table, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from typing import Optional
 
@@ -9,6 +9,35 @@ from app.timeutil import utcnow
 
 class Base(DeclarativeBase):
     pass
+
+
+user_roles = Table(
+    "user_roles",
+    Base.metadata,
+    Column("user_id", String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("role_id", String(36), ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
+
+
+class Role(Base):
+    """A role an administrator defined, such as operator or maintainer.
+
+    The built-in admin and teacher roles are the users' is_admin and
+    is_teacher flags; a defined role may grant the same permissions.
+    """
+
+    __tablename__ = "roles"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    name: Mapped[str] = mapped_column(String(32), unique=True)
+    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    grants_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    grants_teaching: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    users: Mapped[list["User"]] = relationship(
+        "User", secondary=user_roles, back_populates="roles", passive_deletes=True, lazy="raise"
+    )
 
 
 class User(Base):
@@ -36,12 +65,24 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     # Embedded in session JWTs; bumping it invalidates all existing sessions.
     session_epoch: Mapped[int] = mapped_column(Integer, default=0)
+    # Granted by an admin: may run courses.
+    is_teacher: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # When the user asked for the teacher role; cleared once decided.
+    teacher_requested_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Created by using a mailed course invitation: owns course tokens, cannot
+    # sign in, and never gets a password or a role. Replaced by the real
+    # account when someone signs in with this address verified.
+    is_course_user: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
 
     tokens: Mapped[list["Token"]] = relationship(
         "Token", back_populates="user", cascade="all, delete-orphan", foreign_keys="Token.user_id"
     )
     memberships: Mapped[list["ApplicationMember"]] = relationship(
         "ApplicationMember", back_populates="user", passive_deletes=True
+    )
+    roles: Mapped[list["Role"]] = relationship(
+        "Role", secondary=user_roles, back_populates="users", passive_deletes=True, lazy="raise",
+        order_by="Role.name",
     )
 
 
@@ -102,12 +143,126 @@ class ApplicationMember(Base):
     user: Mapped[Optional["User"]] = relationship("User", back_populates="memberships")
 
 
+class Course(Base):
+    """A time-boxed course. Students who sign in and open its join link get
+    one course token each, valid from starts_at until ends_at.
+
+    The join code is stored as a keyed hash; seats_claimed only grows, so a
+    seat a student gave up or lost cannot be claimed again.
+    """
+
+    __tablename__ = "courses"
+    __table_args__ = (
+        CheckConstraint("seats_claimed >= 0 AND seats_claimed <= max_seats", name="ck_courses_seats"),
+        CheckConstraint("ends_at > starts_at", name="ck_courses_dates"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    name: Mapped[str] = mapped_column(String(255))
+    teacher_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    starts_at: Mapped[datetime] = mapped_column(DateTime)
+    ends_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    max_seats: Mapped[int] = mapped_column(Integer)
+    seats_claimed: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    join_code_hash: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    terms_version: Mapped[str] = mapped_column(String(32))
+    terms_accepted_at: Mapped[datetime] = mapped_column(DateTime)
+    suspended_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    suspended_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # Usage quota: the teacher requests limits, an admin approves them
+    # (possibly changed) or rejects them. Students get tokens only once
+    # approved. Courses from before quotas count as approved, without limits.
+    quota_status: Mapped[str] = mapped_column(String(16), default="pending", server_default=text("'approved'"))
+    requested_student_limit: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    requested_course_limit: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    quota_requested_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    student_limit: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    course_limit: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Multiplies the gateway's rate limits for the course's students, in (0, 1).
+    rate_k: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quota_reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    quota_reviewed_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL", name="fk_courses_quota_reviewed_by_id"),
+        nullable=True
+    )
+    quota_review_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    teacher: Mapped[Optional["User"]] = relationship("User", foreign_keys=[teacher_id])
+    seats: Mapped[list["CourseSeat"]] = relationship(
+        "CourseSeat", back_populates="course", cascade="all, delete-orphan"
+    )
+
+
+class CourseSeat(Base):
+    """A student's claim on a course: at most one per student."""
+
+    __tablename__ = "course_seats"
+    __table_args__ = (
+        UniqueConstraint("course_id", "user_id", name="uq_course_seats_user"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    course_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    claimed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    course: Mapped["Course"] = relationship("Course", back_populates="seats")
+    user: Mapped["User"] = relationship("User")
+
+
+class CourseInvitation(Base):
+    """A single-use join link mailed to one address. It holds a seat until
+    claimed or cancelled; anyone signed in may claim it, since students
+    often sign in with another address than the one their teacher has."""
+
+    __tablename__ = "course_invitations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    course_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    email: Mapped[str] = mapped_column(String(255))
+    # Null once claimed or cancelled, so the link cannot be used again.
+    code_hash: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    send_count: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    delivery_failed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    claimed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    claimed_by_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # The link itself, kept only while open and only with
+    # courses.admin_can_view_invitation_links (for testing).
+    link: Mapped[str | None] = mapped_column(String(512), nullable=True)
+
+    claimed_by: Mapped[Optional["User"]] = relationship("User")
+
+
+TOKEN_OWNER_CHECK = (
+    "(CASE WHEN user_id IS NULL THEN 0 ELSE 1 END)"
+    " + (CASE WHEN application_id IS NULL THEN 0 ELSE 1 END)"
+    " + (CASE WHEN course_invitation_id IS NULL THEN 0 ELSE 1 END) = 1"
+)
+
+
 class Token(Base):
-    """A personal token (user_id) or an application token (application_id)."""
+    """A personal token (user_id), an application token (application_id),
+    or a course token mailed to an invited address (course_invitation_id).
+    A course token taken through the shared link is a personal token of the
+    signed-in student with course_id set."""
 
     __tablename__ = "tokens"
     __table_args__ = (
-        CheckConstraint("(user_id IS NULL) <> (application_id IS NULL)", name="ck_tokens_owner"),
+        CheckConstraint(TOKEN_OWNER_CHECK, name="ck_tokens_owner"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -117,6 +272,14 @@ class Token(Base):
     application_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("applications.id", ondelete="CASCADE"), index=True, nullable=True
     )
+    course_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("courses.id", ondelete="CASCADE", name="fk_tokens_course_id"),
+        index=True, nullable=True
+    )
+    course_invitation_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("course_invitations.id", ondelete="CASCADE", name="fk_tokens_course_invitation_id"),
+        index=True, nullable=True
+    )
     # Who created an application token; it outlives their membership.
     created_by_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL", name="fk_tokens_created_by_id"),
@@ -124,6 +287,7 @@ class Token(Base):
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -132,10 +296,14 @@ class Token(Base):
     # so a daily run warns once per threshold instead of every day.
     expiry_notified_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     expiry_notified_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Validations of a course token, for spotting a shared or leaked one.
+    use_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
 
     user: Mapped[Optional["User"]] = relationship("User", back_populates="tokens", foreign_keys=[user_id])
     application: Mapped[Optional["Application"]] = relationship("Application", back_populates="tokens")
     created_by: Mapped[Optional["User"]] = relationship("User", foreign_keys=[created_by_id])
+    course: Mapped[Optional["Course"]] = relationship("Course")
+    course_invitation: Mapped[Optional["CourseInvitation"]] = relationship("CourseInvitation")
 
     @property
     def reported_user(self) -> Optional["User"]:
@@ -178,3 +346,33 @@ class DeletedUser(Base):
     unity_id_hash: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     email_hash: Mapped[str] = mapped_column(String(64), index=True)
     deleted_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class KeyRequest(Base):
+    """An app asking for an API key (the key hand-off, like OAuth's device
+    flow). The app holds the request id and polls with it; only its SHA-256
+    is stored. The user approves by the short user_code. The new token's
+    value is kept encrypted only until the app collects it."""
+
+    __tablename__ = "key_requests"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    request_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_code: Mapped[str] = mapped_column(String(8), unique=True)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    days: Mapped[int] = mapped_column(Integer)
+    return_url: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # pending, approved, denied or collected.
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    last_polled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    token_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("tokens.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    sealed_token: Mapped[str | None] = mapped_column(String(512), nullable=True)
