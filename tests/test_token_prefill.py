@@ -226,9 +226,8 @@ def test_local_sign_in_lands_on_the_prefilled_form(client):
     client.portal.call(seed)
     client.cookies.clear()
     first = client.get("/tokens/new", params={"name": "Blablador", "days": "365"}, follow_redirects=False)
-    client.cookies.set("token_prefill", first.cookies.get("token_prefill"))
-    client.cookies.set("csrf_token", "c")
-    response = client.post("/login/local", data={"email": email, "password": password, "csrf_token": "c"},
+    csrf = first.cookies.get("csrf_token")
+    response = client.post("/login/local", data={"email": email, "password": password, "csrf_token": csrf},
                            follow_redirects=False)
     assert response.status_code == 303
     assert query_of(response.headers["location"]) == {

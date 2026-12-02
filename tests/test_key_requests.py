@@ -410,15 +410,14 @@ def test_local_sign_in_returns_to_the_request_and_approves(client):
     started = start(client)
     client.cookies.clear()
     first = client.get(code_path(started), follow_redirects=False)
-    client.cookies.set("key_request", first.cookies.get("key_request"))
-    client.cookies.set("csrf_token", "c")
-    signed_in = client.post("/login/local", data={"email": email, "password": password, "csrf_token": "c"},
+    csrf = first.cookies.get("csrf_token")
+    signed_in = client.post("/login/local", data={"email": email, "password": password, "csrf_token": csrf},
                             follow_redirects=False)
     assert signed_in.status_code == 303 and signed_in.headers["location"] == code_path(started)
     assert any(h.startswith("key_request=") and "Max-Age=0" in h for h in signed_in.headers.get_list("set-cookie"))
     page = client.get(signed_in.headers["location"])
     assert page.status_code == 200 and started["user_code"] in page.text
-    done = client.post(f"{code_path(started)}/approve", data={"csrf_token": "c"})
+    done = client.post(f"{code_path(started)}/approve", data={"csrf_token": csrf})
     assert done.status_code == 200 and "on its way" in done.text
     unpace(client, started["request_id"])
     assert poll(client, started["request_id"]).json()["status"] == "approved"
