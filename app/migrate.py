@@ -52,7 +52,7 @@ ADDED_COLUMNS = {("tokens", "application_id"), ("tokens", "created_by_id"), ("us
                  ("tokens", "expiry_notified_days"), ("tokens", "expiry_notified_at"),
                  ("tokens", "course_id"), ("tokens", "use_count"), ("users", "is_teacher"),
                  ("tokens", "course_invitation_id"), ("course_invitations", "link"),
-                 ("users", "is_course_user")}
+                 ("users", "is_course_user"), ("users", "teacher_requested_at")}
 # Columns later revisions made nullable.
 RELAXED_COLUMNS = {("tokens", "user_id")}
 LOCK_WAIT_SECONDS = 120

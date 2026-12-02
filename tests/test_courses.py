@@ -672,6 +672,8 @@ def mailbox(monkeypatch):
     """Mail enabled; messages recorded instead of sent."""
     sent = []
     monkeypatch.setattr(get_config().smtp, "enabled", True)
+    # Only invitations here; tests/test_course_mail.py covers notifications.
+    monkeypatch.setattr(get_config().courses, "notify_by_mail", False)
 
     async def fake_send(recipients, subject, body, reply_to=None):
         sent.append({"to": recipients, "subject": subject, "body": body, "reply_to": reply_to})

@@ -145,6 +145,11 @@ courses:
   # Students get tokens only once an administrator approved the course's quota
   # (tokens per student and per course), which the teacher requests.
   require_quota_approval: true
+  # Users may ask for the teacher role on their dashboard.
+  allow_teacher_requests: true
+  # Mail (needs smtp.enabled) admins about role requests, new courses and quota
+  # requests, and the requester when the role is granted or a quota decided.
+  notify_by_mail: true
   max_student_limit: 10000000
   max_course_limit: 1000000000
   # Multiplies the gateway's rate limits for students (policy.rateK), in (0, 1);

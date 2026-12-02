@@ -277,6 +277,12 @@ class CourseConfig(SecurityConfigModel):
     # Students get tokens only after an administrator approved the course's
     # quota, which its teacher requests (tokens per student and per course).
     require_quota_approval: bool = True
+    # Signed-in users may ask for the teacher role from their dashboard.
+    allow_teacher_requests: bool = True
+    # Mail (needs smtp.enabled) the administrators about teacher-role
+    # requests, new courses and quota requests, and the requester about the
+    # role granted or the quota approved or rejected.
+    notify_by_mail: bool = True
     max_student_limit: int = Field(10_000_000, ge=1)
     max_course_limit: int = Field(1_000_000_000, ge=1)
     # Rate-limit multiplier for students, reported as policy.rateK; an

@@ -81,14 +81,17 @@ async function loadUsers(page = 1) {
                         : ''}
                 </td>
                 <td>${user.is_admin ? 'Yes' : 'No'}</td>
-                <td>${user.is_teacher ? 'Yes' : 'No'}</td>
+                <td>${user.is_teacher ? 'Yes' : (user.teacher_requested_at
+                    ? `<span class="badge badge-pending" title="Requested ${escapeHtml(new Date(user.teacher_requested_at).toLocaleString())}">Requested</span>`
+                    : 'No')}</td>
                 <td>${new Date(user.created_at).toLocaleString()}</td>
                 <td>
                     ${user.has_password
                         ? `<button class="btn btn-small" data-action="reset-password" data-id="${escapeHtml(user.id)}">Reset Password</button>`
                         : ''}
                     ${user.is_course_user ? '' : `<button class="btn btn-small" data-action="toggle-admin" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-admin="${user.is_admin}">${user.is_admin ? 'Remove Admin' : 'Make Admin'}</button>
-                    <button class="btn btn-small" data-action="toggle-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-teacher="${user.is_teacher}">${user.is_teacher ? 'Remove Teacher' : 'Make Teacher'}</button>`}
+                    <button class="btn btn-small" data-action="toggle-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-teacher="${user.is_teacher}">${user.is_teacher ? 'Remove Teacher' : 'Make Teacher'}</button>
+                    ${user.teacher_requested_at ? `<button class="btn btn-small" data-action="decline-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Decline</button>` : ''}`}
                     <button class="btn btn-small btn-danger" data-action="revoke-credentials" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Revoke All Credentials</button>
                     <button class="btn btn-small btn-danger" data-action="delete-user" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Delete</button>
                 </td>
@@ -328,7 +331,7 @@ async function deleteOrphanedApplication(applicationId, name) {
 async function toggleTeacher(userId, account, isTeacher) {
     const question = isTeacher
         ? `Remove teacher rights from ${account}? Their running course is closed and its tokens revoked.`
-        : `Allow ${account} to run courses?`;
+        : `Allow ${account} to run courses? They are told by email.`;
     if (!confirm(question)) return;
     const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
         method: 'PATCH',
@@ -336,6 +339,17 @@ async function toggleTeacher(userId, account, isTeacher) {
         body: JSON.stringify({is_teacher: !isTeacher}),
     });
     if (!response.ok) alert('Teacher change failed: ' + await errorMessage(response));
+    loadUsers(usersPage);
+}
+
+async function declineTeacher(userId, account) {
+    if (!confirm(`Decline the teacher-role request of ${account}? They are not notified.`)) return;
+    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        headers: csrfHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({teacher_requested: false}),
+    });
+    if (!response.ok) alert('Decline failed: ' + await errorMessage(response));
     loadUsers(usersPage);
 }
 
@@ -541,6 +555,7 @@ registerActions({
         document.getElementById('applicationSearch').value = '';
         loadApplications();
     },
+    'decline-teacher': (el) => declineTeacher(el.dataset.id, el.dataset.account),
     'toggle-teacher': (el) => toggleTeacher(el.dataset.id, el.dataset.account, el.dataset.teacher === 'true'),
     'approve-quota': (el) => approveQuota(el),
     'reject-quota': (el) => rejectQuota(el),
