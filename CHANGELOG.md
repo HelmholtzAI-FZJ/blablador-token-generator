@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.6.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.5.0...v1.6.0) (2026-12-02)
+
+
+### Added
+
+* admin-defined roles, token descriptions and app key hand-off ([#35](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/35)) ([815f6df](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/815f6df4c2393804cb598e8aec0146137fdd7b9b))
+* **courses:** teacher-role requests and course mail notifications ([#32](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/32)) ([48d1b83](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/48d1b83d8958653ae57e610c67a05924cec56eca))
+
+
+### Fixed
+
+* **tests:** use the CSRF cookie set by the page in local sign-in tests ([#43](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/43)) ([1f32b54](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/1f32b542ea48d4a3e1086bbc3fc4d0e297144878))
+
 ## [1.5.0] - 2026-11-30
 
 ### Added
