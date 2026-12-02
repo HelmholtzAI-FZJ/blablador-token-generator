@@ -25,7 +25,7 @@ from app.models import User, RevokedJWT
 from app.roles import is_administrator
 from app.timeutil import utcnow
 from app.tombstones import is_subject_deleted, is_user_deleted
-from app.validation import has_unsafe_characters, without_unsafe_characters
+from app.validation import has_unsafe_characters, normalize_email, without_unsafe_characters
 
 config = get_config()
 _audit = logging.getLogger("token_generator.audit")
@@ -435,10 +435,6 @@ async def _provider_json(
 
 
 PROFILE_FIELD_MAX = 255
-
-
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
 
 
 async def get_or_create_user(userinfo: dict, db: AsyncSession) -> User:

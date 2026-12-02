@@ -33,6 +33,7 @@ from app import database as database_module
 from app.admission import AdmissionMiddleware, enforce_account_login_limit
 from app.security_headers import SecurityHeadersMiddleware, headers_for_path
 from app.error_safety import ErrorSafetyMiddleware
+from app.access import is_last_admin
 from app.access_log import AccessLogMiddleware
 from app.clients import loggable_address
 from app.models import Application, User, Token
@@ -653,7 +654,7 @@ async def delete_my_account(
         raise HTTPException(status_code=401, detail="Account unavailable")
     if request.cookies.get(SESSION_COOKIE):
         user = await get_current_user(request, db)
-    if await admin.is_last_admin(db, user.id):
+    if await is_last_admin(db, user.id):
         raise HTTPException(status_code=400, detail="Cannot delete the last remaining admin")
 
     user_id = user.id

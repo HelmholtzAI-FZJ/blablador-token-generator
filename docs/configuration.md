@@ -196,7 +196,7 @@ built-in `admin` and `teacher`.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `max_roles` | `50` | How many roles may be defined, 1–1000. |
+| `max_roles` | `50` | How many roles may be defined, 1–1000. One user can hold at most this many defined roles; the built-in `admin` and `teacher` are not counted. |
 
 ## `smtp`
 

@@ -1,10 +1,13 @@
 """Who may administer and who may teach.
 
 The built-in roles are the users' is_admin and is_teacher flags; roles an
-administrator defines may grant the same permissions. Every permission
-check goes through this module so both count.
+administrator defines may grant the same permissions. The pure helpers here
+answer for a user and the roles already loaded, so every caller (the API
+responses, token validation and the access checks) applies one rule.
 """
 import re
+from collections.abc import Collection
+from dataclasses import dataclass
 
 from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +20,30 @@ BUILTIN_ROLES = (BUILTIN_ADMIN, BUILTIN_TEACHER)
 ROLE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 
+@dataclass(frozen=True)
+class Access:
+    admin: bool
+    teach: bool
+
+
+def _builtin_names(user: User) -> list[str]:
+    return [name for name, held in ((BUILTIN_ADMIN, user.is_admin), (BUILTIN_TEACHER, user.is_teacher)) if held]
+
+
+def access_from(user: User, roles: Collection[Role]) -> Access:
+    """The permissions a user has, from their flags and the given defined roles."""
+    return Access(
+        admin=bool(user.is_admin) or any(role.grants_admin for role in roles),
+        teach=not user.is_course_user and (
+            bool(user.is_teacher) or any(role.grants_teaching for role in roles)),
+    )
+
+
+def roles_of(user: User, roles: Collection[Role]) -> list[str]:
+    """Every role the user holds: built-in ones first, then defined ones by name."""
+    return _builtin_names(user) + sorted(role.name for role in roles)
+
+
 def _holds_role_granting(flag):
     return User.id.in_(
         select(user_roles.c.user_id).join(Role, Role.id == user_roles.c.role_id).where(flag.is_(True))
@@ -26,11 +53,6 @@ def _holds_role_granting(flag):
 def admin_condition():
     """SQL: the user may administer."""
     return or_(User.is_admin.is_(True), _holds_role_granting(Role.grants_admin))
-
-
-def teacher_condition():
-    """SQL: the user may run courses."""
-    return or_(User.is_teacher.is_(True), _holds_role_granting(Role.grants_teaching))
 
 
 async def _granted_by_role(db: AsyncSession, user_id: str, flag) -> bool:
@@ -56,9 +78,8 @@ async def can_teach(db: AsyncSession, user: User) -> bool:
 
 async def role_names(db: AsyncSession, user: User) -> list[str]:
     """Every role the user holds: built-in ones first, then defined ones by name."""
-    builtin = [name for name, held in ((BUILTIN_ADMIN, user.is_admin), (BUILTIN_TEACHER, user.is_teacher)) if held]
     result = await db.execute(
         select(Role.name).join(user_roles, user_roles.c.role_id == Role.id)
         .where(user_roles.c.user_id == user.id).order_by(Role.name)
     )
-    return builtin + list(result.scalars().all())
+    return _builtin_names(user) + list(result.scalars().all())

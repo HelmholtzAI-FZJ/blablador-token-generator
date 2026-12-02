@@ -9,7 +9,7 @@ import logging as _logging
 from app.database import get_db
 from app.config import get_config
 from app.models import Course, Token, User
-from app.roles import BUILTIN_ADMIN, BUILTIN_TEACHER
+from app.roles import access_from, roles_of
 from app.tombstones import is_user_deleted
 from app.auth import COURSE_TOKEN_MARKER, hash_token
 from app.rate_limit import limiter, RATE_LIMITS, is_token_validation_exempt
@@ -304,12 +304,10 @@ async def count_course_token_use(token_id: str, token_hash: str, now: datetime, 
 def user_info(user: User | None) -> UserInfo | None:
     if user is None:
         return None
-    builtin = [name for name, held in ((BUILTIN_ADMIN, user.is_admin), (BUILTIN_TEACHER, user.is_teacher)) if held]
+    access = access_from(user, user.roles)
     return UserInfo(id=user.id, email=user.email, name=user.name, course_user=bool(user.is_course_user),
-                    roles=builtin + sorted(role.name for role in user.roles),
-                    can_administer=bool(user.is_admin) or any(role.grants_admin for role in user.roles),
-                    can_teach=not user.is_course_user and (
-                        bool(user.is_teacher) or any(role.grants_teaching for role in user.roles)))
+                    roles=roles_of(user, user.roles),
+                    can_administer=access.admin, can_teach=access.teach)
 
 
 def application_info(token: Token) -> ApplicationInfo | None:

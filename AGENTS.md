@@ -264,7 +264,9 @@ token_generator/
 │   ├── migrate.py       # Migration runner: python -m app.migrate
 │   ├── migrations/      # Alembic environment and revisions
 │   ├── manage.py        # Operator commands: python -m app.manage
-│   ├── models.py        # User, Token, RevokedJWT, DeletedUser
+│   ├── models.py        # User, Token, Role, RevokedJWT, DeletedUser
+│   ├── roles.py         # Who may administer or teach (flags and defined roles)
+│   ├── access.py        # What follows a permission change
 │   ├── tombstones.py    # Deletion records (keyed hashes)
 │   ├── admission.py, body_limit.py, error_safety.py,
 │   │   security_headers.py, access_log.py   # ASGI middleware
@@ -272,6 +274,7 @@ token_generator/
 │   │   ├── tokens.py    # /tokens: create, list, renew, rotate, revoke
 │   │   ├── validate.py  # POST /api/v1/auth/validate
 │   │   ├── key_requests.py  # Key hand-off to the apps (device-style approval)
+│   │   ├── roles.py     # /api/admin/roles: define roles and assign them
 │   │   └── admin.py     # /api/admin: tokens and users
 │   ├── templates/       # Jinja2 HTML templates
 │   └── static/          # Page scripts (no inline JavaScript: CSP)

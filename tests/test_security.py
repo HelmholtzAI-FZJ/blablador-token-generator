@@ -217,12 +217,12 @@ class TestLastAdminProtection:
     """Security: the last remaining admin cannot be demoted or deleted."""
 
     async def test_detects_last_admin(self, test_db, test_admin):
-        from app.api.admin import is_last_admin
+        from app.access import is_last_admin
         assert await is_last_admin(test_db, test_admin.id)
 
     async def test_not_last_admin_when_multiple(self, test_db, test_admin):
         from app.models import User
-        from app.api.admin import is_last_admin
+        from app.access import is_last_admin
         second_admin = User(
             unity_id="admin-789",
             email="second-admin@example.com",
@@ -234,7 +234,7 @@ class TestLastAdminProtection:
         assert not await is_last_admin(test_db, test_admin.id)
 
     async def test_is_last_admin_false_for_non_admin(self, test_db, test_user):
-        from app.api.admin import is_last_admin
+        from app.access import is_last_admin
         assert not await is_last_admin(test_db, test_user.id)
 
 

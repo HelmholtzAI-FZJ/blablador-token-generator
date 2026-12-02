@@ -535,7 +535,7 @@ class TestSessionsAndSignIn:
 class TestAdministration:
     @pytest.mark.asyncio
     async def test_admins_who_cannot_sign_in_do_not_count(self, test_db, monkeypatch):
-        from app.api.admin import is_last_admin
+        from app.access import is_last_admin
         from app.auth import hash_password
         from app.config import get_config
         from app.models import User

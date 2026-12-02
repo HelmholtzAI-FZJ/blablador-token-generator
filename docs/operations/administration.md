@@ -106,8 +106,10 @@ their own, such as `operator` or `maintainer`, and give them to accounts with
 - or nothing, as a label.
 
 Names are 1–32 lowercase letters, digits, `-` or `_`, starting with a letter.
-At most [`roles.max_roles`](../configuration.md#roles) roles can be defined.
-The built-in roles cannot be renamed, changed or deleted.
+At most [`roles.max_roles`](../configuration.md#roles) roles can be defined, and
+one account can hold at most that many defined roles; the built-in `admin` and
+`teacher` are not counted. The built-in roles cannot be renamed, changed or
+deleted.
 
 Changing what a role grants, or deleting it, applies to everyone holding it:
 their sessions end when administrator rights change, and their active courses

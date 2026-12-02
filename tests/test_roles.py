@@ -69,6 +69,17 @@ def test_create_rename_and_delete_a_label_role(client, admin):
     assert admin.delete(f"/api/admin/roles/{role['id']}").status_code == 404
 
 
+def test_renaming_a_role_to_an_existing_name_is_a_conflict(client, admin):
+    first = create_role(admin, name=unique("operator"))
+    second = create_role(admin, name=unique("maintainer"))
+    refused = admin.patch(f"/api/admin/roles/{second['id']}", json={"name": first["name"]})
+    assert refused.status_code == 409
+    names = [role["name"] for role in admin.get("/api/admin/roles").json()]
+    assert second["name"] in names and first["name"] in names
+    unchanged = admin.patch(f"/api/admin/roles/{second['id']}", json={"name": second["name"]})
+    assert unchanged.status_code == 200, unchanged.text
+
+
 @pytest.mark.parametrize("name", ["Operator", "1st", "has space", "a" * 33, "", "émile"])
 def test_role_names_are_lowercase_slugs(client, admin, name):
     assert admin.post("/api/admin/roles", json={"name": name}).status_code == 422
@@ -89,6 +100,26 @@ def test_number_of_roles_is_limited(client, admin, monkeypatch):
     create_role(admin, name=unique("one"))
     refused = admin.post("/api/admin/roles", json={"name": unique("two")})
     assert refused.status_code == 400 and "roles.max_roles" in refused.json()["detail"]
+
+
+def test_roles_per_user_are_limited(client, admin, monkeypatch):
+    person = Session(client)
+    first = create_role(admin, name=unique("first"))
+    second = create_role(admin, name=unique("second"))
+    monkeypatch.setattr(get_config().roles, "max_roles", 1)
+    allowed = put(admin, f"/api/admin/users/{person.user_id}/roles", json={"roles": [first["name"]]})
+    assert allowed.status_code == 200, allowed.text
+    refused = put(admin, f"/api/admin/users/{person.user_id}/roles",
+                  json={"roles": [first["name"], second["name"]]})
+    assert refused.status_code == 400 and "roles.max_roles" in refused.json()["detail"]
+    repeated = put(admin, f"/api/admin/users/{person.user_id}/roles",
+                   json={"roles": [first["name"], first["name"]]})
+    assert repeated.status_code == 200, repeated.text
+    # The limit is on defined roles; the built-in ones are not counted.
+    builtin = put(admin, f"/api/admin/users/{person.user_id}/roles",
+                  json={"roles": ["admin", "teacher", first["name"]]})
+    assert builtin.status_code == 200, builtin.text
+    assert builtin.json()["roles"] == ["admin", "teacher", first["name"]]
 
 
 def test_assigning_roles_sets_flags_and_defined_roles(client, admin):
@@ -146,6 +177,18 @@ def test_a_role_granting_administration_opens_the_admin_api(client, admin):
     assert person.get("/api/admin/users").status_code == 403
 
 
+def test_deleting_a_role_granting_administration_ends_sessions(client, admin):
+    person = Session(client)
+    role = create_role(admin, name=unique("operator"), grants_admin=True)
+    put(admin, f"/api/admin/users/{person.user_id}/roles", json={"roles": [role["name"]]})
+    fresh_session(client, person)
+    assert person.get("/api/admin/users").status_code == 200
+    assert admin.delete(f"/api/admin/roles/{role['id']}").status_code == 200
+    assert person.get("/api/admin/users").status_code != 200
+    fresh_session(client, person)
+    assert person.get("/api/admin/users").status_code == 403
+
+
 def test_role_admins_receive_administrator_mail(client, admin):
     from app.memberships import admin_recipients
     person = Session(client)
@@ -175,6 +218,20 @@ def test_a_role_granting_teaching_runs_courses_and_removing_it_closes_them(clien
     course = client.portal.call(fetch, select(Course).where(Course.id == created.json()["id"]))[0]
     assert course.suspended_at is not None
     assert person.post("/courses", json=course_body()).status_code == 403
+
+
+def test_a_role_updated_to_grant_teaching_mails_its_holders(client, admin, monkeypatch):
+    sent = course_tests.mailbox.__wrapped__(monkeypatch)
+    monkeypatch.setattr(get_config().courses, "notify_by_mail", True)
+    person = Session(client)
+    role = create_role(admin, name=unique("lecturer"))
+    put(admin, f"/api/admin/users/{person.user_id}/roles", json={"roles": [role["name"]]})
+    drain(client)
+    sent.clear()
+    updated = admin.patch(f"/api/admin/roles/{role['id']}", json={"grants_teaching": True})
+    assert updated.status_code == 200, updated.text
+    drain(client)
+    assert any("you can now run courses" in mail["subject"] for mail in sent)
 
 
 def test_holding_teaching_twice_keeps_courses_open(client, admin):

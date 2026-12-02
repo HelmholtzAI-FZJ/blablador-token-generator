@@ -27,8 +27,6 @@ from app.validation import DisplayText, ResourceId
 logger = logging.getLogger("token_generator.audit")
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-MAX_ROLES_PER_USER = 64
-
 
 def _role_name(value: str) -> str:
     if not ROLE_NAME_PATTERN.fullmatch(value):
@@ -74,7 +72,7 @@ class UpdateRoleRequest(BaseModel):
 
 class SetUserRolesRequest(BaseModel):
     # Role names, built-in (admin, teacher) or defined.
-    roles: list[Annotated[str, Field(min_length=1, max_length=32)]] = Field(..., max_length=MAX_ROLES_PER_USER)
+    roles: list[Annotated[str, Field(min_length=1, max_length=32)]] = Field(..., max_length=1000)
 
 
 BUILTIN_DESCRIPTIONS = {
@@ -89,10 +87,6 @@ def _response(role: Role, user_count: int) -> RoleResponse:
         grants_teaching=role.grants_teaching, builtin=False, user_count=user_count,
         created_at=isoformat_utc(role.created_at),
     )
-
-
-async def _holder_count(db: AsyncSession, role_id: str) -> int:
-    return await db.scalar(select(func.count()).select_from(user_roles).where(user_roles.c.role_id == role_id))
 
 
 async def _locked_role(db: AsyncSession, role_id: str) -> Role:
@@ -271,6 +265,12 @@ async def set_user_roles(
 ):
     """Replace every role the user holds, built-in ones included."""
     wanted = set(body.roles)
+    limit = get_config().roles.max_roles
+    if len(wanted - set(BUILTIN_ROLES)) > limit:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {limit} defined roles can be assigned to one user (roles.max_roles)",
+        )
     admin = await lock_admin_actor(db, admin.id, request)
     user = (await db.execute(
         select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)

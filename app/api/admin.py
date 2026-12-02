@@ -1,5 +1,4 @@
 import logging
-import unicodedata
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,7 +7,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 from app.database import get_db, lock_user_for_update
 from app.models import Application, ApplicationMember, Course, CourseInvitation, ROLE_OWNER, Role, User, Token, user_roles
-from app.roles import BUILTIN_ADMIN, BUILTIN_TEACHER, is_administrator
+from app.roles import access_from, is_administrator, roles_of
 from app.config import get_config
 from app.tombstones import (
     email_reference, identity_reference, lift_deletions_for_email, lift_deletions_for_subject,
@@ -25,14 +24,14 @@ from app.courses import (
     SUSPENDED_BY_ADMIN, TEACHER_DELETED, close_course, close_courses_of, delete_course,
     is_active,
 )
-from app.access import (  # noqa: F401
-    access_of, admin_from_other_roles, apply_access_change, can_sign_in, is_last_admin, refuse_removing_last_admin,
+from app.access import (
+    access_of, admin_from_other_roles, apply_access_change, is_last_admin, refuse_removing_last_admin,
 )
 from app.memberships import notify_orphaned, orphan_applications_left_by, orphaned_query
 from app.rate_limit import limiter, RATE_LIMITS, user_or_ip
 from app.cookies import SESSION_COOKIE
 from app.timeutil import isoformat_utc, utcnow
-from app.validation import DisplayText, ResourceId
+from app.validation import DisplayText, ResourceId, validated_email
 
 logger = logging.getLogger("token_generator.audit")
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -88,15 +87,12 @@ class UserResponse(BaseModel):
 
     @classmethod
     def of(cls, user: User, defined: list[Role]) -> "UserResponse":
-        builtin = [name for name, held in ((BUILTIN_ADMIN, user.is_admin), (BUILTIN_TEACHER, user.is_teacher)) if held]
+        access = access_from(user, defined)
         return cls(
             id=user.id, email=user.email, name=user.name, is_admin=user.is_admin,
             is_teacher=bool(user.is_teacher), is_course_user=bool(user.is_course_user),
-            roles=builtin + sorted(role.name for role in defined),
-            can_administer=user.is_admin or any(role.grants_admin for role in defined),
-            can_teach=not user.is_course_user and (
-                bool(user.is_teacher) or any(role.grants_teaching for role in defined)
-            ),
+            roles=roles_of(user, defined),
+            can_administer=access.admin, can_teach=access.teach,
             teacher_requested_at=isoformat_utc(user.teacher_requested_at),
             created_at=isoformat_utc(user.created_at),
             unity_id=user.unity_id, has_password=user.password_hash is not None,
@@ -112,13 +108,7 @@ class CreateUserRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_local_email(cls, value: str) -> str:
-        if any(character.isspace() or unicodedata.category(character).startswith("C")
-               for character in value):
-            raise ValueError("Email must not contain whitespace or control characters")
-        email = normalize_email(value)
-        if email.count("@") != 1 or not all(email.split("@")):
-            raise ValueError("Invalid email address")
-        return email
+        return validated_email(value)
 
 
 class UpdateUserRequest(BaseModel):
@@ -139,13 +129,7 @@ class RestoreOAuthRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        email = normalize_email(value)
-        if any(c.isspace() or unicodedata.category(c).startswith("C") for c in email) \
-                or email.count("@") != 1 or not all(email.split("@")):
-            raise ValueError("Invalid email address")
-        return email
+        return None if value is None else validated_email(value)
 
     @model_validator(mode="after")
     def one_identifier(self) -> "RestoreOAuthRequest":
@@ -551,9 +535,10 @@ async def restore_oauth_identity(
     except Exception:
         await db.rollback()
         raise HTTPException(status_code=500, detail="Failed to restore OAuth identity")
-    logger.info("admin=%s action=restore_oauth_identity identity=%s count=%d", admin.id, reference, count)
     if body.email is not None and count == 0:
+        logger.info("admin=%s action=restore_oauth_identity_failed identity=%s", admin.id, reference)
         raise HTTPException(status_code=404, detail="No deleted OAuth account had this email")
+    logger.info("admin=%s action=restore_oauth_identity identity=%s count=%d", admin.id, reference, count)
     return {"message": "OAuth identity may sign in again", "deletions_lifted": count}
 
 

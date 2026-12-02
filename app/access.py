@@ -3,7 +3,6 @@ defined role: sessions end when administration is granted or removed,
 courses close when teaching is removed, and the service never loses its
 last administrator."""
 from collections.abc import Collection
-from dataclasses import dataclass
 
 from fastapi import HTTPException
 from sqlalchemy import and_, or_, select
@@ -13,7 +12,7 @@ from app.auth import invalidate_sessions
 from app.config import get_config
 from app.courses import TEACHER_ROLE_REMOVED, close_courses_of
 from app.models import Role, User, user_roles
-from app.roles import admin_condition, can_teach, is_administrator
+from app.roles import Access, access_from, admin_condition, is_administrator
 from app.tombstones import is_user_deleted
 
 MAX_ADMIN_CANDIDATES = 100
@@ -66,14 +65,11 @@ async def is_last_admin(db: AsyncSession, user_id: str) -> bool:
     return not await admin_remains(db, excluding=[user_id])
 
 
-@dataclass(frozen=True)
-class Access:
-    admin: bool
-    teach: bool
-
-
 async def access_of(db: AsyncSession, user: User) -> Access:
-    return Access(admin=await is_administrator(db, user), teach=await can_teach(db, user))
+    result = await db.execute(
+        select(Role).join(user_roles, user_roles.c.role_id == Role.id).where(user_roles.c.user_id == user.id)
+    )
+    return access_from(user, result.scalars().all())
 
 
 async def apply_access_change(db: AsyncSession, user: User, before: Access) -> tuple[Access, list[str]]:

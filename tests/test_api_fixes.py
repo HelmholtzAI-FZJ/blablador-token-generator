@@ -15,9 +15,10 @@ from starlette.requests import Request
 
 from app.api.admin import (
     CreateUserRequest, RestoreOAuthRequest, UpdateUserRequest, create_user,
-    delete_revoked_tokens, delete_user, is_last_admin, restore_oauth_identity,
+    delete_revoked_tokens, delete_user, restore_oauth_identity,
     revoke_user_credentials, list_users, router as admin_router, update_user,
 )
+from app.access import is_last_admin
 from app.api.tokens import (
     CreateTokenRequest, RenewTokenRequest, create_token, revoke_all_tokens, rotate_token,
 )
