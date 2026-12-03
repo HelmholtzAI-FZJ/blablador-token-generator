@@ -149,7 +149,11 @@ if __name__ == "__main__":
     elif arguments.redact_secrets:
         path = Path(arguments.redact_secrets)
         if path.exists():
-            path.write_text(json.dumps(redact_secrets(json.loads(path.read_text()))))
+            # The scanner container writes the file as root: replace it, the
+            # directory is ours.
+            redacted = path.with_suffix(".redacted")
+            redacted.write_text(json.dumps(redact_secrets(json.loads(path.read_text()))))
+            redacted.replace(path)
     else:
         if not arguments.scan or not arguments.exceptions:
             parser.error("scan and exceptions paths are required")
