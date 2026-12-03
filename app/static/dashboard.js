@@ -177,6 +177,8 @@ document.querySelectorAll('.datetime-date').forEach(el => {
 window.addEventListener('pagehide', () => {
     const value = document.getElementById('newTokenValue');
     if (value) value.textContent = '';
+    const curl = document.getElementById('newTokenCurl');
+    if (curl) curl.textContent = '';
     const display = document.getElementById('newTokenDisplay');
     if (display) display.style.display = 'none';
 });
@@ -302,10 +304,10 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
     if (response.ok) {
         const result = await response.json();
         document.getElementById('newTokenValue').textContent = result.token;
-        showCurl();
         document.getElementById('newTokenValue').style.display = 'none';
         document.getElementById('tokenHidden').style.display = 'inline-block';
         document.getElementById('viewBtn').textContent = 'View';
+        showCurl();
         document.getElementById('newTokenDisplay').style.display = 'block';
         document.querySelector('#newTokenDisplay .token-alert').scrollIntoView({behavior: 'smooth', block: 'center'});
         e.target.reset();
@@ -816,10 +818,10 @@ async function rotateToken(tokenId) {
         }
         const result = await response.json();
         document.getElementById('newTokenValue').textContent = result.token;
-        showCurl();
         document.getElementById('newTokenValue').style.display = 'none';
         document.getElementById('tokenHidden').style.display = 'inline-block';
         document.getElementById('viewBtn').textContent = 'View';
+        showCurl();
         document.getElementById('newTokenDisplay').style.display = 'block';
         document.querySelector('#newTokenDisplay .token-alert').scrollIntoView({behavior: 'smooth', block: 'center'});
         document.getElementById('newTokenDisplay').scrollIntoView({block: 'center'});

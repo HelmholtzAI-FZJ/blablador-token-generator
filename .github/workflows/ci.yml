@@ -149,6 +149,9 @@ jobs:
             --format cyclonedx --output /work/image-sbom.json
       - name: Gate unreviewed vulnerabilities
         run: python3 helm/blablador-token-generator/tests/container_risk_gate.py "$RUNNER_TEMP/scan/trivy-results.json" security_audit/container-risk-exceptions.json
+      - name: Redact secret matches from evidence
+        if: always()
+        run: python3 helm/blablador-token-generator/tests/container_risk_gate.py --redact-secrets "$RUNNER_TEMP/scan/trivy-results.json"
       - name: Preserve complete scan and SBOM
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -199,6 +202,9 @@ jobs:
         run: |
           python3 helm/blablador-token-generator/tests/container_risk_gate.py "$RUNNER_TEMP/scan/datastore-trivy.json" security_audit/container-risk-exceptions.json
           python3 helm/blablador-token-generator/tests/container_risk_gate.py --grype "$RUNNER_TEMP/scan/datastore-grype.json" security_audit/container-risk-exceptions.json
+      - name: Redact datastore secret matches from evidence
+        if: always()
+        run: python3 helm/blablador-token-generator/tests/container_risk_gate.py --redact-secrets "$RUNNER_TEMP/scan/datastore-trivy.json"
       - name: Preserve datastore inventory
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
