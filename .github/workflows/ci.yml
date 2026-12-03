@@ -29,7 +29,20 @@ jobs:
           version: "0.11.21"
           enable-cache: false  # nothing a run stores can change a later run
       - name: Lockfile matches pyproject.toml
+        if: ${{ !startsWith(github.head_ref, 'release-please--') }}
         run: uv lock --check
+      # release-please bumps the version before "Release PR lockfile" refreshes
+      # uv.lock; accept a lock that differs only in the project's own version.
+      - name: Lockfile matches pyproject.toml (release PR)
+        if: ${{ startsWith(github.head_ref, 'release-please--') }}
+        run: |
+          uv lock
+          changes=$(git diff -U0 -- uv.lock | grep -E '^[+-][^+-]' || true)
+          echo "$changes"
+          if [ -n "$changes" ] && { [ "$(echo "$changes" | wc -l)" -ne 2 ] || echo "$changes" | grep -qvE '^[+-]version = '; }; then
+            echo "::error::uv.lock is out of date beyond the release version bump"
+            exit 1
+          fi
       - name: Lint Python
         run: uv run --frozen --only-group lint ruff check .
       - name: Check browser scripts parse
