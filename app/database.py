@@ -155,6 +155,12 @@ async def init_db():
     if config.app.environment == "production":
         async with engine.begin() as conn:
             await verify_production_database_role(conn)
+    if config.database.url.startswith("sqlite"):
+        db_path = config.database.url.split("///")[-1]
+        if db_path and db_path != ":memory:":
+            Path(db_path).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.close(os.open(db_path, os.O_CREAT | os.O_WRONLY, 0o600))
+            os.chmod(db_path, 0o600)
     from app.migrate import prepare_schema
     await prepare_schema(engine)
 

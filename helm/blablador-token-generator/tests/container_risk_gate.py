@@ -73,6 +73,16 @@ def unreviewed_findings(scan: dict, exceptions: dict, today: date) -> list[str]:
     return blocked
 
 
+def redact_secrets(scan: dict) -> dict:
+    """Drop the matched secret text from a Trivy scan before it is kept as
+    evidence; the rule, file and line stay."""
+    for result in scan.get("Results") or []:
+        for secret in result.get("Secrets") or []:
+            for field in ("Match", "Code"):
+                secret.pop(field, None)
+    return scan
+
+
 def self_test() -> None:
     vulnerability = {"VulnerabilityID": "CVE-test", "PkgName": "test", "InstalledVersion": "1", "Severity": "HIGH"}
     metadata = {"OS": {"Family": "debian", "Name": "13.1"}}
@@ -117,6 +127,12 @@ def self_test() -> None:
         pass
     else:
         raise AssertionError("An incomplete Grype scan must fail closed")
+    leaked = scan({"Class": "secret", "Target": "/app/.env", "Secrets": [
+        {"RuleID": "aws-access-key-id", "StartLine": 3, "Match": "AKIASECRET", "Code": {"Lines": [{"Content": "AKIASECRET"}]}}]})
+    redacted = redact_secrets(leaked)
+    assert "AKIASECRET" not in json.dumps(redacted)
+    assert redacted["Results"][1]["Secrets"] == [{"RuleID": "aws-access-key-id", "StartLine": 3}]
+    assert unreviewed_findings(redacted, {"exceptions": []}, date(2026, 10, 11))
     print("Container risk gate regression checks passed")
 
 
@@ -125,10 +141,19 @@ if __name__ == "__main__":
     parser.add_argument("scan", nargs="?")
     parser.add_argument("exceptions", nargs="?")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--redact-secrets", metavar="SCAN", help="remove matched secret text from a Trivy scan, in place")
     parser.add_argument("--grype", action="store_true", help="the scan is Grype JSON (binaries only)")
     arguments = parser.parse_args()
     if arguments.self_test:
         self_test()
+    elif arguments.redact_secrets:
+        path = Path(arguments.redact_secrets)
+        if path.exists():
+            # The scanner container writes the file as root: replace it, the
+            # directory is ours.
+            redacted = path.with_suffix(".redacted")
+            redacted.write_text(json.dumps(redact_secrets(json.loads(path.read_text()))))
+            redacted.replace(path)
     else:
         if not arguments.scan or not arguments.exceptions:
             parser.error("scan and exceptions paths are required")

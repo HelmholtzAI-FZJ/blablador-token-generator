@@ -437,8 +437,8 @@ class Config(SecurityConfigModel):
             redis_options = query_options(self.rate_limits.storage_uri, "rate_limits.storage_uri")
             if redis_options.get("ssl_cert_reqs", "required").lower() != "required" or redis_options.get("ssl_check_hostname", "true").lower() not in {"true", "1"}:
                 raise ValueError("Production Redis TLS must verify certificates and hostnames")
-            if self.smtp.enabled and self.smtp.username and not (self.smtp.starttls or self.smtp.use_tls):
-                raise ValueError("Production SMTP credentials require STARTTLS or TLS")
+            if self.smtp.enabled and not (self.smtp.starttls or self.smtp.use_tls):
+                raise ValueError("Production SMTP requires STARTTLS or TLS")
             if not self.database.url.startswith("postgresql+asyncpg://"):
                 raise ValueError("Production requires PostgreSQL with the asyncpg driver")
             database_options = query_options(self.database.url, "database.url")
