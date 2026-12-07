@@ -211,8 +211,9 @@ def test_operations() -> None:
     assert job_env["PGSSLMODE"]["value"] == "verify-full"
     assert job_env["PGUSER"]["value"] == "tokens", "backups use the runtime role, not the administrator"
     assert job_env["PGPASSWORD"]["valueFrom"]["secretKeyRef"]["key"] == "password"
-    claim = mapped[("PersistentVolumeClaim", backup_name)]
-    assert claim["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep"
+    claim = mapped[("PersistentVolumeClaim", backup_name)]["metadata"]["annotations"]
+    assert claim["helm.sh/resource-policy"] == "keep"
+    assert claim["argocd.argoproj.io/sync-options"] == "Prune=false", "a GitOps prune would delete the dumps"
     database_policy = mapped[("NetworkPolicy", name + "-postgresql")]["spec"]["ingress"][0]["from"]
     backup_labels = backup["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]
     assert backup_labels in [peer["podSelector"]["matchLabels"] for peer in database_policy]
@@ -220,6 +221,13 @@ def test_operations() -> None:
     assert backup_policy["podSelector"]["matchLabels"] == backup_labels
     assert backup_policy["ingress"] == []
     assert [rule["ports"][0]["port"] for rule in backup_policy["egress"]] == [53, 5432]
+
+    sqlite = copy.deepcopy(values)
+    sqlite.update(databaseBackend="sqlite", replicaCount=1)
+    sqlite["config"]["app"]["environment"] = "development"
+    sqlite["postgresql"]["enabled"] = False
+    database = index(render(sqlite))[("PersistentVolumeClaim", name + "-db")]
+    assert database["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == "Prune=false"
 
     without_backup = copy.deepcopy(values)
     without_backup["postgresql"]["backup"]["enabled"] = False

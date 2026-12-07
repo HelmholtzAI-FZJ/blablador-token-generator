@@ -9,8 +9,10 @@ metadata:
   labels:
     {{- include "blablador-token-generator.labels" . | nindent 4 }}
   annotations:
-    # Backups outlive the release.
+    # Backups outlive the release and must survive a GitOps prune as well:
+    # disabling postgresql.backup would otherwise take the dumps with it.
     helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   accessModes: ["ReadWriteOnce"]
   {{- if $pg.backup.storageClass }}

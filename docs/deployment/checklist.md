@@ -32,7 +32,9 @@ links to the details.
 - [ ] Provide everything as existing Kubernetes Secrets
       (`configExistingSecret`, `postgresql.existingSecret`,
       `redis.existingSecret`) rather than in a values file. See
-      [Kubernetes](kubernetes.md#2-secrets).
+      [Kubernetes](kubernetes.md#2-secrets). With Argo CD, commit
+      SealedSecrets only and keep the sealing key backed up outside the
+      cluster and outside Git; see [GitOps](gitops.md).
 
 ## 3. Images
 
