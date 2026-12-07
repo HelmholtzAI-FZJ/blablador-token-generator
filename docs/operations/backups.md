@@ -57,7 +57,8 @@ not on a live cluster); rehearse it on yours.
 
 1. **Stop everything that writes or starts the application.** Suspend GitOps
    auto-sync for the release and any autoscaler, suspend the backup job, scale
-   the application to zero and wait until its pods are gone:
+   the application to zero and wait until its pods are gone (see
+   [GitOps](../deployment/gitops.md#restore-drill) for the Argo CD command):
 
     ```bash
     kubectl patch cronjob tokens-blablador-token-generator-postgresql-backup -p '{"spec":{"suspend":true}}'

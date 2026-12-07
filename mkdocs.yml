@@ -45,6 +45,7 @@ nav:
   - Deployment:
       - Production checklist: deployment/checklist.md
       - Kubernetes (Helm): deployment/kubernetes.md
+      - GitOps (Argo CD): deployment/gitops.md
       - Docker Compose: deployment/docker-compose.md
       - Configuration reference: configuration.md
   - Operations:

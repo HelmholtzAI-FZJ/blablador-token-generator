@@ -22,6 +22,10 @@ Requirements: Kubernetes 1.25 or newer, an ingress controller, a CNI that
 enforces NetworkPolicy, and a storage class that honours `fsGroup` (the
 PostgreSQL and backup volumes are written by UID 70).
 
+Production runs this chart through Argo CD rather than `helm upgrade`; see
+[GitOps](gitops.md) for the repository layout, sealing workflow and promotion
+steps. Everything below applies to both paths.
+
 ## 1. Images
 
 Every image must be pinned to a release tag or, preferably, a digest; `latest`
