@@ -107,8 +107,10 @@ targetRevision: v1.7.0
 ```
 
 Never point `targetRevision` at a branch for the chart, and never deploy by
-tag or `latest`: the digest is what was scanned and attested. Preview the
-change before merging with `argocd app diff token-generator`, and roll back by
+tag or `latest`: the digest is what was scanned and attested. The GitOps
+repository ships `scripts/promote.sh <tag> <app> <postgresql> <redis>`, which
+makes exactly this edit, shows the diff and commits it. Preview the change
+before merging with `argocd app diff token-generator`, and roll back by
 reverting the commit.
 
 `application.yml` is bootstrapped by hand, so a change to the Application
