@@ -53,6 +53,10 @@ links to the details.
 - [ ] Review the container risk assessments in
       [`security_audit/container-risk-exceptions.json`](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/blob/main/security_audit/container-risk-exceptions.json)
       before they expire (2026-12-11); CI fails afterwards by design.
+- [ ] Store `GITOPS_TOKEN` (fine-grained: contents and pull requests write on
+      `blablador-k8s`) in the `release` environment, and require review on that
+      repository's `main`, so a promotion cannot reach the cluster unseen. See
+      [GitOps](gitops.md#promotion).
 
 ## 4. Network and TLS
 
