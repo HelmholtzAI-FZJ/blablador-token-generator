@@ -117,8 +117,9 @@ request open that bumps `pyproject.toml`, `app/__init__.py`, the chart's
 workflow refreshes `uv.lock` in that pull request (uv rewrites the file without
 comments, so release-please cannot update it in place). Merging the release
 pull request creates the `vX.Y.Z` tag and the GitHub release, and starts the
-release workflow, which publishes and then adds the digests and scan results to
-that release.
+release workflow, which publishes the images and the chart, adds the digests
+and scan results to that release and then opens the promotion pull request in
+`blablador-k8s`.
 
 The version in `pyproject.toml`, `app/__init__.py`, the chart's `version` and
 `appVersion`, and `uv.lock` are always equal; a test and the release workflow
@@ -153,6 +154,21 @@ needs the secrets `JSC_REGISTRY_USER` and `JSC_REGISTRY_TOKEN` (a GitLab deploy
 token with `read_registry` and `write_registry`) in the `release` environment;
 it has no required reviewers, so a merged release pull request publishes
 without further approval.
+
+The final `promote` job turns the published digests into a deployment: it
+checks out the private `blablador-k8s` repository on `main`, runs that
+repository's `scripts/promote.sh` with the tag and the three digests, and opens
+the branch `promote/vX.Y.Z` as a pull request. Review the digests against the
+release notes and merge; Argo CD syncs `main`, so the merge is the deployment.
+Reverting the commit rolls back. Re-running a release force-updates the same
+branch and pull request, and does nothing once the promotion is on `main`.
+
+The promotion needs `GITOPS_TOKEN` in the `release` environment: a fine-grained
+personal access token with contents and pull requests write on
+`blablador-k8s`. A preflight job checks it, together with the registry
+credentials, before anything is built. If one is missing the run stops with the
+tag already created but nothing published or deployed; add the credential and
+dispatch the workflow again for that tag.
 
 The repository rulesets protect the release path. `main` takes changes only
 through a pull request with a conventional title, merged by squash (so the
