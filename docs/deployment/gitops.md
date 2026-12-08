@@ -107,11 +107,27 @@ targetRevision: v1.7.0
 ```
 
 Never point `targetRevision` at a branch for the chart, and never deploy by
-tag or `latest`: the digest is what was scanned and attested. The GitOps
-repository ships `scripts/promote.sh <tag> <app> <postgresql> <redis>`, which
-makes exactly this edit, shows the diff and commits it. Preview the change
-before merging with `argocd app diff token-generator`, and roll back by
-reverting the commit.
+tag or `latest`: the digest is what was scanned and attested.
+
+The release workflow opens this pull request by itself once the images and the
+GitHub release are published: it downloads the digest artifacts, checks out
+`blablador-k8s`, runs its `scripts/promote.sh <tag> <app> <postgresql> <redis>`
+and pushes the branch `promote/vX.Y.Z`. Re-running a release updates the same
+branch and pull request; once the promotion is merged, a re-run reports that
+the cluster already declares the tag and opens nothing.
+
+The job needs `GITOPS_TOKEN` in the `release` environment: a fine-grained
+personal access token with contents and pull requests write on
+`blablador-k8s`. The workflow refuses to build without it, so a missing token
+stops the release instead of leaving a published version undeployed.
+
+If the promotion fails after the images are published, run
+`scripts/promote.sh` by hand: the publish job refuses to overwrite existing
+versions, so re-running the release cannot repeat that half.
+
+Review the promotion pull request against the release notes, preview it with
+`argocd app diff token-generator`, and merge. Roll back by reverting the
+commit.
 
 `application.yml` is bootstrapped by hand, so a change to the Application
 itself (sync policy, sources) also needs `kubectl apply -f

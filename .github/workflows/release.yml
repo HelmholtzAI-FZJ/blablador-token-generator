@@ -15,6 +15,11 @@ name: Release
 # from main instead of moving the tag: gh workflow run release.yml --ref main
 # -f tag=v1.5.0. The run uses the workflow from main but checks out the tag and
 # treats it as the release ref.
+#
+# After publishing, the promote job opens a pull request in the GitOps
+# repository that pins the chart tag and the three digests. Merging it is the
+# deployment; re-running a release updates the same pull request, or opens
+# nothing when the promotion is already on main.
 
 on:
   push:
@@ -89,8 +94,31 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
 
+  preflight:
+    needs: [verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: read
+    env:
+      GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}
+      JSC_REGISTRY_USER: ${{ secrets.JSC_REGISTRY_USER }}
+      JSC_REGISTRY_TOKEN: ${{ secrets.JSC_REGISTRY_TOKEN }}
+    steps:
+      - name: Require the publishing and promotion credentials
+        run: |
+          status=0
+          for name in GITOPS_TOKEN JSC_REGISTRY_USER JSC_REGISTRY_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the release environment; see docs/development.md#releases"
+              status=1
+            fi
+          done
+          exit "$status"
+
   build:
-    needs: verify
+    needs: [verify, preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -333,3 +361,100 @@ jobs:
           else
             gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag digests/*.json
           fi
+
+  promote:
+    needs: [verify, publish, github-release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    env:
+      GITOPS_REPOSITORY: HelmholtzAI-FZJ/blablador-k8s
+      GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}
+      TAG: ${{ needs.verify.outputs.tag }}
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Require a token that can open the promotion pull request
+        if: ${{ env.GITOPS_TOKEN == '' }}
+        run: |
+          echo "::error::GITOPS_TOKEN is not set. Create a fine-grained personal access token with contents and pull requests write on $GITOPS_REPOSITORY and store it as the GITOPS_TOKEN secret in the release environment."
+          exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.GITOPS_REPOSITORY }}
+          ref: main
+          token: ${{ env.GITOPS_TOKEN }}
+          path: gitops
+      - name: Open the promotion pull request
+        working-directory: gitops
+        env:
+          GH_TOKEN: ${{ env.GITOPS_TOKEN }}
+        run: |
+          set -euo pipefail
+          digest() {
+            file="$RUNNER_TEMP/digests/$1"
+            [ -s "$file" ] || { echo "::error::No digest artifact for $1"; exit 1; }
+            value=$(cat "$file")
+            [ "${#value}" -eq 71 ] || { echo "::error::$1 is not a sha256 digest: $value"; exit 1; }
+            printf '%s' "$value"
+          }
+          app=$(digest blablador-token-generator)
+          postgresql=$(digest blablador-token-generator-postgresql)
+          redis=$(digest blablador-token-generator-redis)
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --quiet -b "promote/$TAG"
+          before=$(git rev-parse HEAD)
+          ./scripts/promote.sh "$TAG" "$app" "$postgresql" "$redis"
+          if [ "$(git rev-parse HEAD)" = "$before" ]; then
+            echo "The cluster already declares $TAG with these digests; no pull request needed."
+            exit 0
+          fi
+
+          # Re-runs may already have pushed the branch for this tag.
+          lease=$(git fetch --quiet origin "+refs/heads/promote/$TAG:refs/remotes/origin/promote/$TAG" 2>/dev/null && git rev-parse --verify "refs/remotes/origin/promote/$TAG" || true)
+          if [ -n "$lease" ]; then
+            git push --force-with-lease="refs/heads/promote/$TAG:$lease" origin "HEAD:refs/heads/promote/$TAG"
+          else
+            git push origin "HEAD:refs/heads/promote/$TAG"
+          fi
+
+          existing=$(gh pr list --repo "$GITOPS_REPOSITORY" --head "promote/$TAG" --state all \
+            --json number,state --jq '.[0] | "\(.number) \(.state)"')
+          if [ -n "$existing" ]; then
+            number=${existing% *}
+            state=${existing#* }
+            case "$state" in
+              OPEN) ;;
+              CLOSED) gh pr reopen "$number" --repo "$GITOPS_REPOSITORY" ;;
+              *) echo "::error::Promotion pull request #$number for $TAG is $state; promote by hand."; exit 1 ;;
+            esac
+            echo "Updated pull request #$number for $TAG."
+            echo "- Updated [pull request #$number](https://github.com/$GITOPS_REPOSITORY/pull/$number) for \`$TAG\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          cat > "$RUNNER_TEMP/promotion.md" <<EOF
+          Promotion of [\`$TAG\`](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG) to the production cluster.
+
+          | Image | Digest |
+          | --- | --- |
+          | \`$JSC_NAMESPACE/blablador-token-generator:$VERSION\` | \`$app\` |
+          | \`$JSC_NAMESPACE/blablador-token-generator-postgresql:$VERSION\` | \`$postgresql\` |
+          | \`$JSC_NAMESPACE/blablador-token-generator-redis:$VERSION\` | \`$redis\` |
+
+          The commit moves the chart tag and all three digests together. Merging it is the deployment: Argo CD syncs \`main\` and rolls the pods. Review the digests against the release notes, then merge; revert the commit to roll back.
+          EOF
+
+          url=$(gh pr create --repo "$GITOPS_REPOSITORY" --base main --head "promote/$TAG" \
+            --title "chore(token-generator): deploy chart $TAG" \
+            --body-file "$RUNNER_TEMP/promotion.md")
+          echo "Opened $url"
+          echo "- Opened $url for \`$TAG\`." >> "$GITHUB_STEP_SUMMARY"
