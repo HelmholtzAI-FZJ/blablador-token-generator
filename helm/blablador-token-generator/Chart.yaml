@@ -2,8 +2,8 @@ apiVersion: v2
 name: blablador-token-generator
 description: Blablador API token service (OAuth sign-in, token issuing and validation)
 type: application
-version: 1.6.1 # x-release-please-version
-appVersion: "1.6.1" # x-release-please-version
+version: 1.7.0 # x-release-please-version
+appVersion: "1.7.0" # x-release-please-version
 keywords:
   - oauth2
   - token
