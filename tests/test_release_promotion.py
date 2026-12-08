@@ -48,7 +48,7 @@ def test_promotion_does_not_invent_a_pull_request():
     assert ".[0] // empty" in text, "an empty pr list must not look like a pull request in an unknown state"
 
 
-def test_re_running_a_release_accepts_its_own_artifacts():
+def test_re_running_a_release_reuses_its_published_artifacts():
     text = WORKFLOW.read_text()
-    assert "already holds $digest; skipping the push" in text
-    assert "is already published with these image digests; skipping the push" in text
+    assert "is already published as $digest; keeping it" in text
+    assert "is already published; skipping the push" in text
