@@ -232,11 +232,23 @@ jobs:
         with:
           name: image-${{ matrix.name }}
           path: ${{ runner.temp }}/release
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: registry.jsc.fz-juelich.de
-          username: ${{ secrets.JSC_REGISTRY_USER }}
-          password: ${{ secrets.JSC_REGISTRY_TOKEN }}
+      - name: Log in to the registry
+        env:
+          REGISTRY_USER: ${{ secrets.JSC_REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.JSC_REGISTRY_TOKEN }}
+        run: |
+          # The JSC token frontend sometimes answers with an HTML page, which
+          # docker cannot decode; retry before failing the release.
+          for attempt in 1 2 3 4 5; do
+            if printf '%s' "$REGISTRY_TOKEN" | docker login registry.jsc.fz-juelich.de \
+              --username "$REGISTRY_USER" --password-stdin; then
+              exit 0
+            fi
+            echo "::warning::registry login attempt $attempt failed; retrying"
+            sleep $((attempt * 15))
+          done
+          echo "::error::could not log in to registry.jsc.fz-juelich.de"
+          exit 1
       - id: push
         name: Push the scanned archive
         working-directory: ${{ runner.temp }}/release
@@ -249,11 +261,15 @@ jobs:
           digest=$(python3 -c 'import json; print(json.load(open("oci/index.json"))["manifests"][0]["digest"])')
           minor="${VERSION%.*}"
           image="$JSC_NAMESPACE/$IMAGE_NAME"
-          # Published versions are never overwritten.
-          if skopeo inspect --raw "docker://$image:$VERSION" >/dev/null 2>&1; then
-            echo "::error::$image:$VERSION already exists"; exit 1
+          # Published versions are never overwritten, but a re-run of an
+          # interrupted release finds its own images and must continue.
+          if existing=$(skopeo inspect --raw "docker://$image:$VERSION" 2>/dev/null); then
+            current="sha256:$(printf '%s' "$existing" | sha256sum | cut -d' ' -f1)"
+            [ "$current" = "$digest" ] || { echo "::error::$image:$VERSION exists with $current, expected $digest"; exit 1; }
+            echo "$image:$VERSION already holds $digest; skipping the push"
+          else
+            skopeo copy --quiet --all --preserve-digests oci:/work/oci "docker://$image:$VERSION"
           fi
-          skopeo copy --quiet --all --preserve-digests oci:/work/oci "docker://$image:$VERSION"
           pushed=$(skopeo inspect --raw "docker://$image:$VERSION" | sha256sum | cut -d' ' -f1)
           [ "sha256:$pushed" = "$digest" ] || { echo "::error::$image:$VERSION is sha256:$pushed, not $digest"; exit 1; }
           skopeo copy --quiet --all --preserve-digests "docker://$image@$digest" "docker://$image:$minor"
@@ -303,13 +319,25 @@ jobs:
           REGISTRY_USER: ${{ secrets.JSC_REGISTRY_USER }}
         run: |
           chart_version=$(sed -n 's/^version:[[:space:]]*\([^[:space:]]*\).*$/\1/p' helm/blablador-token-generator/Chart.yaml)
-          printf '%s' "$REGISTRY_TOKEN" | helm registry login registry.jsc.fz-juelich.de --username "$REGISTRY_USER" --password-stdin
-          # Published versions are never overwritten.
+          # The JSC token frontend sometimes answers with an HTML page, which
+          # helm cannot decode; retry before failing the release.
+          for attempt in 1 2 3 4 5; do
+            if printf '%s' "$REGISTRY_TOKEN" | helm registry login registry.jsc.fz-juelich.de \
+              --username "$REGISTRY_USER" --password-stdin; then
+              break
+            fi
+            [ "$attempt" -lt 5 ] || { echo "::error::could not log in to registry.jsc.fz-juelich.de"; exit 1; }
+            echo "::warning::helm registry login attempt $attempt failed; retrying"
+            sleep $((attempt * 15))
+          done
+          # Published versions are never overwritten, but a re-run of an
+          # interrupted release finds its own chart and must continue.
           if helm show chart "oci://$JSC_NAMESPACE/charts/blablador-token-generator" --version "$chart_version" >/dev/null 2>&1; then
-            echo "::error::Chart $chart_version is already published"; exit 1
+            echo "Chart $chart_version is already published with these image digests; skipping the push"
+          else
+            helm package helm/blablador-token-generator --destination dist
+            helm push dist/*.tgz "oci://$JSC_NAMESPACE/charts"
           fi
-          helm package helm/blablador-token-generator --destination dist
-          helm push dist/*.tgz "oci://$JSC_NAMESPACE/charts"
 
   github-release:
     needs: [verify, publish, chart]
@@ -427,7 +455,7 @@ jobs:
           fi
 
           existing=$(gh pr list --repo "$GITOPS_REPOSITORY" --head "promote/$TAG" --state all \
-            --json number,state --jq '.[0] | "\(.number) \(.state)"')
+            --json number,state --jq '.[0] // empty | "\(.number) \(.state)"')
           if [ -n "$existing" ]; then
             number=${existing% *}
             state=${existing#* }

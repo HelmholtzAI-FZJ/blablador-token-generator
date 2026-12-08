@@ -121,9 +121,11 @@ personal access token with contents and pull requests write on
 `blablador-k8s`. The workflow refuses to build without it, so a missing token
 stops the release instead of leaving a published version undeployed.
 
-If the promotion fails after the images are published, run
-`scripts/promote.sh` by hand: the publish job refuses to overwrite existing
-versions, so re-running the release cannot repeat that half.
+If the promotion fails after the images are published, re-run the release from
+`main` (`gh workflow run release.yml --ref main -f tag=vX.Y.Z`): the publish and
+chart jobs accept their own already-published artifacts when the digests match,
+then finish the GitHub release and the promotion. A mismatch still fails, so a
+published version is never overwritten.
 
 Review the promotion pull request against the release notes, preview it with
 `argocd app diff token-generator`, and merge. Roll back by reverting the

@@ -36,3 +36,19 @@ def test_release_refuses_to_build_without_the_release_credentials():
     assert preflight["environment"] == "release"
     assert {"GITOPS_TOKEN", "JSC_REGISTRY_USER", "JSC_REGISTRY_TOKEN"} <= set(preflight["env"])
     assert "is not set in the release environment" in preflight["steps"][-1]["run"]
+
+
+def test_registry_logins_are_retried():
+    text = WORKFLOW.read_text()
+    assert text.count("registry login attempt") == 2, "docker and helm logins must both retry"
+
+
+def test_promotion_does_not_invent_a_pull_request():
+    text = WORKFLOW.read_text()
+    assert ".[0] // empty" in text, "an empty pr list must not look like a pull request in an unknown state"
+
+
+def test_re_running_a_release_accepts_its_own_artifacts():
+    text = WORKFLOW.read_text()
+    assert "already holds $digest; skipping the push" in text
+    assert "is already published with these image digests; skipping the push" in text
