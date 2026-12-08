@@ -1,0 +1,182 @@
+# GitOps (Argo CD)
+
+The production deployment is delivered by Argo CD from the private
+[`blablador-k8s`](https://github.com/HelmholtzAI-FZJ/blablador-k8s) repository.
+This repository stays the source of the chart and the images; the GitOps
+repository pins both and carries the environment-specific values, the sealed
+Secrets and the certificates. After the cut-over, `kubectl` and `helm upgrade`
+are break-glass tools, not the normal path.
+
+## Repository layout
+
+```text
+apps/token-generator/
+  application.yml            # Argo CD Application (three sources)
+  values.yaml                # chart values: digests, hosts, policies
+  manifests/sealed/          # SealedSecrets (ciphertext only)
+  manifests/tls/             # cert-manager Certificates and Issuers
+argocd/projects/
+  token-generator.yaml       # AppProject: what the app may deploy
+```
+
+`manifests/` is a separate Argo CD source with `directory.recurse: true`. A
+`ref: values` source is never rendered itself; it only provides `$values` to
+the Helm source, which is why the manifests need their own source entry and why
+`values.yaml` must stay outside `manifests/`.
+
+The chart is referenced by release tag:
+
+```yaml
+sources:
+  - repoURL: https://github.com/HelmholtzAI-FZJ/blablador-token-generator.git
+    targetRevision: v1.6.1
+    path: helm/blablador-token-generator
+    helm:
+      releaseName: tokens
+      valueFiles:
+        - $values/apps/token-generator/values.yaml
+```
+
+`releaseName: tokens` is part of the data model: the service names, database
+URL and Redis URI are derived from it and must not change.
+
+## What belongs in Git
+
+| In Git | Never in Git |
+| --- | --- |
+| Chart version, image digests | Plaintext Secret values |
+| Hosts, policies, replica count | The Sealed Secrets sealing key |
+| SealedSecret manifests | `kubeconfig`, registry credentials |
+| `Application` and `AppProject` | Local overrides, `--set` flags |
+
+## Sealing a Secret
+
+The controller runs in `kube-system` as `sealed-secrets-controller`. Seal
+against its certificate, not against a copy you believe is current:
+
+```bash
+kubeseal --fetch-cert \
+    --controller-name sealed-secrets-controller \
+    --controller-namespace kube-system > /tmp/sealed-secrets.pem
+
+kubectl -n token-generator create secret generic tokens-config \
+    --from-file=config.yaml=config.yaml --dry-run=client -o yaml \
+  | kubeseal --cert /tmp/sealed-secrets.pem --format yaml \
+  > apps/token-generator/manifests/sealed/tokens-config.yaml
+```
+
+Commit the result and let Argo CD sync. The default `strict` scope binds a
+SealedSecret to its name and namespace; renaming either means re-sealing.
+
+!!! danger "Back up the sealing key"
+    Without the controller's private key, every SealedSecret in Git is
+    undecryptable. Keep a GPG-encrypted export of the key Secret off the
+    cluster (and off Git), and test the restore on a scratch cluster. Rotating
+    the key does not re-encrypt existing SealedSecrets by itself; re-encrypt
+    them while both keys are loaded.
+
+## Changing a value
+
+1. Edit the plaintext in your secret store, never in a file tracked by Git.
+2. Re-seal the Secret and commit it together with any change to
+   `secretRevision` in `values.yaml`.
+3. Open a pull request; merging it is the deployment.
+
+`secretRevision` is name-only from Helm's point of view: it annotates the pod
+template, so bumping it rolls the pods that need the new values. Updating a
+Secret without bumping it leaves the running pods on the old content.
+
+## Promotion
+
+A release is one commit that moves the chart tag and all three image digests
+together:
+
+```yaml
+# apps/token-generator/values.yaml
+image:
+  digest: sha256:…           # application
+postgresql:
+  image:
+    digest: sha256:…         # hardened PostgreSQL
+redis:
+  image:
+    digest: sha256:…         # hardened Redis
+
+# apps/token-generator/application.yml
+targetRevision: v1.7.0
+```
+
+Never point `targetRevision` at a branch for the chart, and never deploy by
+tag or `latest`: the digest is what was scanned and attested. The GitOps
+repository ships `scripts/promote.sh <tag> <app> <postgresql> <redis>`, which
+makes exactly this edit, shows the diff and commits it. Preview the change
+before merging with `argocd app diff token-generator`, and roll back by
+reverting the commit.
+
+`application.yml` is bootstrapped by hand, so a change to the Application
+itself (sync policy, sources) also needs `kubectl apply -f
+apps/token-generator/application.yml` once the commit is on `main`.
+
+## Prune and protected objects
+
+Auto-sync with self-heal is enabled: a manual change to a live object is
+reconciled back to Git. Prune is separate — it deletes objects that were in Git
+and no longer are.
+
+State that must outlive a prune carries an object-level exception:
+
+```yaml
+metadata:
+  annotations:
+    helm.sh/resource-policy: keep                   # survives Application deletion
+    argocd.argoproj.io/sync-options: Prune=false    # survives a sync prune
+```
+
+The chart sets both on the backup PVC and on the SQLite PVC. `Prune=false` is
+an exemption, not an enablement: pruning may stay on globally while the dumps
+are never deleted. The PostgreSQL data PVC needs no annotation — it comes from
+`volumeClaimTemplates` and never appears in the rendered manifests.
+
+Enabling `prune: true` before such an annotation is live on the object makes
+the next `postgresql.backup.enabled: false` destroy the backups. Order matters:
+
+1. release the chart with the annotation,
+2. bump `targetRevision`, sync, and verify the annotation on the live PVC,
+3. only then set `syncPolicy.automated.prune: true`.
+
+A protected object that is removed from Git still exists in the cluster, so the
+Application reports `OutOfSync` until you either keep it deliberately or delete
+it by hand. That is the intended trade-off.
+
+## Restore drill
+
+Self-heal would recreate pods and revert the scale-down that a restore needs,
+so suspend automation first. Follow [Backups and restore](../operations/backups.md)
+for the restore itself.
+
+```bash
+argocd app set token-generator --sync-policy none
+
+# … restore the database and the PVC …
+
+argocd app set token-generator --sync-policy automated --self-heal
+argocd app get token-generator --refresh
+```
+
+Re-enable auto-sync only after the restored state is what Git describes.
+Anything changed while automation was off is reverted on the next reconcile.
+
+## Break-glass and disaster recovery
+
+- Manual changes: disable auto-sync, edit, verify, re-enable. Unrecorded
+  `kubectl` edits are reverted, so record them in Git before re-enabling.
+- Suspicious sync: disable auto-sync, then inspect with `argocd app diff`,
+  `argocd app history` and the live object's `argocd.argoproj.io/tracking-id`.
+- Cluster rebuild: install Argo CD, install Sealed Secrets (pinned chart
+  version), restore the sealing key, then apply `argocd/projects/` and
+  `apps/token-generator/application.yml`. Certificates are reissued by
+  cert-manager; nothing in Git is secret plaintext.
+
+For a deployment without Argo CD (a test cluster, an air-gapped site), the
+direct Helm path in [Kubernetes](kubernetes.md) still applies; the two must not
+manage the same release at the same time.

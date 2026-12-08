@@ -19,6 +19,10 @@ metadata:
   name: {{ include "blablador-token-generator.fullname" . }}-db
   labels:
     {{- include "blablador-token-generator.labels" . | nindent 4 }}
+  annotations:
+    # The database outlives the release and a GitOps prune.
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   accessModes: [{{ .Values.persistence.accessMode | quote }}]
   resources:
