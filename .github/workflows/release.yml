@@ -261,17 +261,17 @@ jobs:
           digest=$(python3 -c 'import json; print(json.load(open("oci/index.json"))["manifests"][0]["digest"])')
           minor="${VERSION%.*}"
           image="$JSC_NAMESPACE/$IMAGE_NAME"
-          # Published versions are never overwritten, but a re-run of an
-          # interrupted release finds its own images and must continue.
+          # Published versions are never overwritten. A re-run after a partial
+          # release keeps what is already published: builds are not
+          # bit-for-bit reproducible, so its archive may differ harmlessly.
           if existing=$(skopeo inspect --raw "docker://$image:$VERSION" 2>/dev/null); then
-            current="sha256:$(printf '%s' "$existing" | sha256sum | cut -d' ' -f1)"
-            [ "$current" = "$digest" ] || { echo "::error::$image:$VERSION exists with $current, expected $digest"; exit 1; }
-            echo "$image:$VERSION already holds $digest; skipping the push"
+            digest="sha256:$(printf '%s' "$existing" | sha256sum | cut -d' ' -f1)"
+            echo "$image:$VERSION is already published as $digest; keeping it"
           else
             skopeo copy --quiet --all --preserve-digests oci:/work/oci "docker://$image:$VERSION"
+            pushed=$(skopeo inspect --raw "docker://$image:$VERSION" | sha256sum | cut -d' ' -f1)
+            [ "sha256:$pushed" = "$digest" ] || { echo "::error::$image:$VERSION is sha256:$pushed, not $digest"; exit 1; }
           fi
-          pushed=$(skopeo inspect --raw "docker://$image:$VERSION" | sha256sum | cut -d' ' -f1)
-          [ "sha256:$pushed" = "$digest" ] || { echo "::error::$image:$VERSION is sha256:$pushed, not $digest"; exit 1; }
           skopeo copy --quiet --all --preserve-digests "docker://$image@$digest" "docker://$image:$minor"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -333,7 +333,7 @@ jobs:
           # Published versions are never overwritten, but a re-run of an
           # interrupted release finds its own chart and must continue.
           if helm show chart "oci://$JSC_NAMESPACE/charts/blablador-token-generator" --version "$chart_version" >/dev/null 2>&1; then
-            echo "Chart $chart_version is already published with these image digests; skipping the push"
+            echo "Chart $chart_version is already published; skipping the push"
           else
             helm package helm/blablador-token-generator --destination dist
             helm push dist/*.tgz "oci://$JSC_NAMESPACE/charts"

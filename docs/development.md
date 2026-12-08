@@ -139,15 +139,15 @@ gh workflow run release.yml --ref v1.6.0
 ```
 
 The release workflow refuses tags on commits that are not on `main` or whose
-CI did not pass (it waits up to 20 minutes for CI on that commit), and versions
-that are already published with different bytes; a re-run that finds its own
-images (same digest) and chart continues instead of failing. It then builds
+CI did not pass (it waits up to 20 minutes for CI on that commit). It builds
 the three images once for `linux/amd64` and `linux/arm64` into OCI archives
 (no build cache), scans and gates every architecture of those archives in a
 job without credentials, and pushes exactly the scanned bytes from a job in
 the `release` environment to
 `registry.jsc.fz-juelich.de/kaas/rke2-clusters/blablador/blablador-token-generator{,-postgresql,-redis}`
-(tags `X.Y.Z` and `X.Y`), with SBOM and provenance attestations. It publishes
+(tags `X.Y.Z` and `X.Y`), with SBOM and provenance attestations. A tag that is
+already published is reused instead of rebuilt, so re-running an interrupted
+release finishes it without overwriting anything. It publishes
 the chart to `oci://registry.jsc.fz-juelich.de/kaas/rke2-clusters/blablador/charts`
 and completes the GitHub release with the changelog section, the image digests,
 the scan results and the command to verify an image's attestation. Publishing

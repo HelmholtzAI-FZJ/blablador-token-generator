@@ -123,9 +123,9 @@ stops the release instead of leaving a published version undeployed.
 
 If the promotion fails after the images are published, re-run the release from
 `main` (`gh workflow run release.yml --ref main -f tag=vX.Y.Z`): the publish and
-chart jobs accept their own already-published artifacts when the digests match,
-then finish the GitHub release and the promotion. A mismatch still fails, so a
-published version is never overwritten.
+chart jobs reuse the images and chart already published for that tag, then
+finish the GitHub release and the promotion. A published version is never
+overwritten.
 
 Review the promotion pull request against the release notes, preview it with
 `argocd app diff token-generator`, and merge. Roll back by reverting the
