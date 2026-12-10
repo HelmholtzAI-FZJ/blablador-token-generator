@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ request.state.csrf_token }}">
     <meta name="current-user-id" content="{{ user.id }}">
+    <meta name="courses-enabled" content="{{ 'true' if courses_enabled else 'false' }}">
     <title>Admin - {{ app_name }}</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }

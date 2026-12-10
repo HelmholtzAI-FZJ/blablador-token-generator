@@ -254,3 +254,18 @@ def test_docs_url_must_be_https():
     for bad in ("http://example.org", "javascript:alert(1)", 'https://x" onclick="y'):
         with pytest.raises(ValidationError):
             AppConfig(docs_url=bad)
+
+
+def test_request_form_is_shown_without_mail(client, monkeypatch):
+    monkeypatch.setattr(get_config().smtp, "enabled", False)
+    page = Session(client).get("/dashboard").text
+    assert 'id="teacherRequestForm"' in page
+    assert "once approved, your course appears" in page
+
+
+def test_no_course_features_when_courses_are_off(client, admin, monkeypatch):
+    monkeypatch.setattr(get_config().courses, "enabled", False)
+    user = Session(client)
+    assert 'id="teacherRequestForm"' not in user.get("/dashboard").text
+    assert '<meta name="courses-enabled" content="false">' in admin.get("/admin/tokens").text
+    assert admin.post(f"/api/admin/users/{user.user_id}/teacher", json=course_body()).status_code == 404

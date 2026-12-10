@@ -1,3 +1,4 @@
+const COURSES_ENABLED = document.querySelector('meta[name="courses-enabled"]')?.content === 'true';
 
 let usersPage = 1;
 
@@ -107,7 +108,7 @@ async function loadUsers(page = 1) {
                     <button class="btn btn-small" data-action="toggle-admin" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-admin="${user.is_admin}">${user.is_admin ? 'Remove Admin' : 'Make Admin'}</button>
                     ${user.is_teacher
                         ? `<button class="btn btn-small" data-action="remove-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Remove Teacher</button>`
-                        : user.teacher_requested_at ? '' : `<button class="btn btn-small" data-action="make-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Make Teacher</button>`}
+                        : user.teacher_requested_at || !COURSES_ENABLED ? '' : `<button class="btn btn-small" data-action="make-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Make Teacher</button>`}
                     ${user.teacher_requested_at && user.teacher_request_course ? `<button class="btn btn-small" data-action="approve-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-course="${escapeHtml(JSON.stringify(user.teacher_request_course))}">Approve</button>` : ''}
                     ${user.teacher_requested_at ? `
                     <button class="btn btn-small" data-action="decline-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Deny</button>` : ''}`}

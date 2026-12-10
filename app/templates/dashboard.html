@@ -278,10 +278,10 @@ curl {{ api_url }}/api/v1/user \
   -H "Authorization: Bearer YOUR_TOKEN_HERE"</pre>
         </div>
 
-        {% if courses.enabled and course_mail and courses.notify_by_mail and courses.allow_teacher_requests and not can_teach and not user.is_course_user %}
+        {% if courses.enabled and courses.allow_teacher_requests and not can_teach and not user.is_course_user %}
         <div class="card" id="teacherRequestCard">
             <h2>Teaching a course?</h2>
-            <p class="muted">Teachers can give each student of a course a token that ends with the course. Describe the course you want to run and ask the administrators for the teacher role. You get an email when they approve or deny it. The role lasts while the course does, and ends {{ courses.teacher_role_grace_days }} day(s) after its last day.</p>
+            <p class="muted">Teachers can give each student of a course a token that ends with the course. Describe the course you want to run and ask the administrators for the teacher role. {% if course_mail and courses.notify_by_mail %}You get an email when they approve or deny it.{% else %}Check back here: once approved, your course appears under "My courses".{% endif %} The role lasts while the course does, and ends {{ courses.teacher_role_grace_days }} day(s) after its last day.</p>
             <p id="teacherRequestStatus" class="muted"{% if not user.teacher_requested_at %} hidden{% endif %}>Requested on <span data-utc-date="{{ user.teacher_requested_at.isoformat() + 'Z' if user.teacher_requested_at else '' }}"></span><span id="teacherRequestCourse">{% if teacher_request_course %} for "{{ teacher_request_course.name }}" ({{ teacher_request_course.starts_at.date() }} to {{ teacher_request_last_day }}){% endif %}</span>; waiting for an administrator.</p>
             <form id="teacherRequestForm"{% if user.teacher_requested_at %} hidden{% endif %}>
                 <div class="form-group">

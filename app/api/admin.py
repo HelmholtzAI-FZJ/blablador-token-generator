@@ -595,6 +595,8 @@ async def assign_teacher(
 ):
     """Make the user a teacher for a new course; the role ends like one
     granted from a request."""
+    if not get_config().courses.enabled:
+        raise HTTPException(status_code=404, detail="Courses are not enabled")
     admin = await lock_admin_actor(db, admin.id, request)
     user = (await db.execute(
         select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)

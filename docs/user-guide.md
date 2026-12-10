@@ -82,10 +82,12 @@ counting revoked and expired ones). Delete revoked tokens you no longer need.
 
 To run a course, describe it under **Teaching a course?** on the dashboard:
 its name, first and last day, seats and the quota you need, then accept the
-terms and press **Request teacher role**. The form is shown only when mail is
-enabled (`smtp.enabled` and `courses.notify_by_mail`). The administrators are
-told by email; they may change the quota, and you get an email when they
-approve or deny the request.
+terms and press **Request teacher role**. The form is shown when courses are
+enabled (`courses.enabled` and `courses.allow_teacher_requests`). The
+administrators see the request in the admin panel and, with mail enabled, are
+told by email; they may change the quota. With mail you get an email when they
+approve or deny it; otherwise the course appears under **My courses** once
+approved.
 
 The teacher role is for that course: it ends two days after the course's last
 day, and you are mailed when it does. While you have it, further courses must
