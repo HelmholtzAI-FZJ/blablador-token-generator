@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.8.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.7.1...v1.8.0) (2026-12-10)
+
+
+### Added
+
+* **courses:** tie teacher roles to a course and end them with it ([#69](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/69)) ([71b63b1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/71b63b10cd4d386f73d523b8703c3601826894ec))
+
+
+### Fixed
+
+* **ci:** rebuild the datastore images only when they changed ([#74](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/74)) ([4e4553e](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/4e4553ee099431c9cb02248d4c4bdf5aa8d8f3b3))
+
 ## [1.7.1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.7.0...v1.7.1) (2026-12-10)
 
 
