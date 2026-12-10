@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.7.1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.7.0...v1.7.1) (2026-12-10)
+
+
+### Fixed
+
+* **ci:** finish interrupted releases and retry registry logins ([#58](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/58)) ([47dd70c](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/47dd70cbe2489da9c5abf7c8ba8bfdcde3b56e6a))
+* **ci:** reuse published images when re-running a release ([#60](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/60)) ([1b987cc](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/1b987cc6eb7e2fc7e5c34bc869c690a7cf86e510))
+* **deploy:** install the glibc security update ([#62](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/62)) ([600b76e](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/600b76eabf5b69cefd258632d480e8029a234164))
+
 ## [1.7.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.6.1...v1.7.0) (2026-12-08)
 
 
