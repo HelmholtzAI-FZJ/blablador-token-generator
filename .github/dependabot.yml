@@ -23,6 +23,13 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # Moving the Python runtime is a reviewed change: it re-bases every
+      # operating-system package, so the image risk assessments and the
+      # documented version (docs/getting-started.md) have to follow. Patch and
+      # digest updates of the pinned 3.12 image still open as usual.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: docker
     directory: /helm/blablador-token-generator/files
     schedule:
