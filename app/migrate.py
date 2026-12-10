@@ -48,13 +48,13 @@ BASELINE_SCHEMA = {
 ADOPTION_TOLERATED = {("add_index", "ix_tokens_user_id"), ("add_index", "ix_revoked_jwts_expires_at")}
 # Tables and columns later revisions create.
 ADDED_TABLES = {"applications", "application_members", "courses", "course_seats", "course_invitations",
-                "roles", "user_roles", "key_requests"}
+                "roles", "user_roles", "key_requests", "rate_categories", "internal_domains"}
 ADDED_COLUMNS = {("tokens", "application_id"), ("tokens", "created_by_id"), ("users", "email_verified"),
                  ("tokens", "expiry_notified_days"), ("tokens", "expiry_notified_at"),
                  ("tokens", "course_id"), ("tokens", "use_count"), ("users", "is_teacher"),
                  ("tokens", "course_invitation_id"), ("course_invitations", "link"),
                  ("users", "is_course_user"), ("users", "teacher_requested_at"),
-                 ("tokens", "description"), ("users", "teacher_until")}
+                 ("tokens", "description"), ("users", "teacher_until"), ("users", "rate_category_id")}
 # Columns later revisions made nullable.
 RELAXED_COLUMNS = {("tokens", "user_id")}
 LOCK_WAIT_SECONDS = 120

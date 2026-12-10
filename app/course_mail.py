@@ -31,6 +31,11 @@ def _dates(course: Course) -> str:
     return f"{course.starts_at.date().isoformat()} to {last} (UTC)"
 
 
+def _about(course: Course) -> str:
+    text = f"{course.description}\n\n" if course.description else ""
+    return text + (f"Course page: {course.url}\n" if course.url else "")
+
+
 def _sign(body: str) -> str:
     return f"{body}Kind regards,\n{get_config().app.name}\n"
 
@@ -63,7 +68,7 @@ def teacher_role_requested(user: User, course: Course) -> None:
     run_later(_notify_admins(
         "teacher role requested",
         f"{user.name} <{user.email}> asks for the teacher role, to run the course \"{course.name}\".\n\n"
-        f"Dates: {_dates(course)}\nSeats: {course.max_seats}\n"
+        f"{_about(course)}Dates: {_dates(course)}\nSeats: {course.max_seats}\n"
         f"Requested per student: {_limit(course.requested_student_limit)}\n"
         f"Requested per course: {_limit(course.requested_course_limit)}\n\n"
         f"Approve or deny it in the admin panel, Users tab:\n{_url('/admin/tokens')}\n\n",
@@ -135,7 +140,7 @@ def course_quota_requested(course: Course, teacher: User, *, new: bool) -> None:
         f"{what} \"{course.name}\"",
         f"{teacher.name} <{teacher.email}> "
         f"{'created the course' if new else 'asks for a quota for the course'} \"{course.name}\".\n\n"
-        f"Dates: {_dates(course)}\nSeats: {course.max_seats}\n"
+        f"{_about(course)}Dates: {_dates(course)}\nSeats: {course.max_seats}\n"
         f"Requested per student: {_limit(course.requested_student_limit)}\n"
         f"Requested per course: {_limit(course.requested_course_limit)}\n\n"
         f"{action} in the admin panel, Courses tab:\n{_url('/admin/tokens')}\n\n",

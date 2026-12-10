@@ -52,7 +52,7 @@ async function loadCourses() {
         list.innerHTML = `<table><thead><tr><th>Course</th><th>Dates</th><th>Seats</th><th>Quota</th><th>State</th><th>Actions</th></tr></thead><tbody>
             ${courses.map(course => `
             <tr>
-                <td>${escapeHtml(course.name)}</td>
+                <td>${escapeHtml(course.name)}${course.description ? `<div class="muted" style="white-space:pre-wrap">${escapeHtml(course.description)}</div>` : ''}${course.url ? `<div><a href="${escapeHtml(course.url)}" target="_blank" rel="noopener noreferrer">Course page</a></div>` : ''}</td>
                 <td>${courseDate(course.starts_at)} – ${courseDate(new Date(new Date(course.ends_at) - 1).toISOString())}</td>
                 <td>${course.seats_claimed} / ${course.max_seats}</td>
                 <td>${quotaText(course)}</td>
@@ -165,6 +165,8 @@ document.getElementById('createCourseForm').addEventListener('submit', async (ev
     event.preventDefault();
     const body = {
         name: document.getElementById('courseName').value,
+        description: document.getElementById('courseDescription').value,
+        url: document.getElementById('courseUrl').value || null,
         starts_on: document.getElementById('courseStarts').value,
         ends_on: document.getElementById('courseEnds').value,
         max_seats: Number(document.getElementById('courseSeats').value),

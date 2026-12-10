@@ -39,6 +39,9 @@ function switchTab(tab) {
     if (tabName === 'roles') {
         loadRoles();
     }
+    if (tabName === 'rates') {
+        loadRates();
+    }
     if (tabName === 'applications') {
         loadApplications();
     }
@@ -67,7 +70,7 @@ async function loadUsers(page = 1) {
         document.getElementById('usersPage').textContent = `Page ${page}`;
         
         if (users.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="6" class="empty">${search ? 'No users match' : 'No users'}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" class="empty">${search ? 'No users match' : 'No users'}</td></tr>`;
             return;
         }
         
@@ -90,8 +93,10 @@ async function loadUsers(page = 1) {
                     ${user.teacher_until ? `<div class="muted">Teacher until ${escapeHtml(isoDate(user.teacher_until))}</div>` : ''}
                     ${user.roles.length === 0 && !user.teacher_requested_at ? '<span style="color:#999;">none</span>' : ''}
                 </td>
+                <td>${rateBadge(user)}</td>
                 <td>${isoDateTime(user.created_at)}</td>
                 <td>
+                    <button class="btn btn-small" data-action="edit-user-rate" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-category="${escapeHtml(user.rate_automatic ? '' : user.rate_category || '')}">Rate</button>
                     ${user.has_password
                         ? `<button class="btn btn-small" data-action="reset-password" data-id="${escapeHtml(user.id)}">Reset Password</button>`
                         : ''}
@@ -108,7 +113,7 @@ async function loadUsers(page = 1) {
             </tr>
         `).join('');
     } catch (e) {
-        tbody.innerHTML = '<tr><td colspan="6" class="empty">Failed to load users</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="empty">Failed to load users</td></tr>';
     }
 }
 
@@ -394,13 +399,15 @@ function openTeacherModal({mode, userId = null, courseId = null, account = '', c
     document.getElementById('teacherModalError').hidden = true;
     const editable = mode === 'make';
     setTeacherField('teacherCourseName', course?.name, editable);
+    setTeacherField('teacherCourseDescription', course?.description, editable);
+    setTeacherField('teacherCourseUrl', course?.url, editable);
     setTeacherField('teacherCourseStarts', course?.starts_at.slice(0, 10), editable);
     setTeacherField('teacherCourseEnds', course ? lastDayOf(course) : '', editable);
     setTeacherField('teacherCourseSeats', course?.max_seats, editable);
     setTeacherField('teacherStudentLimit', studentLimit, true);
     setTeacherField('teacherCourseLimit', courseLimit, true);
     setTeacherField('teacherRateK', rateK, true);
-    for (const id of ['teacherCourseName', 'teacherCourseStarts', 'teacherCourseEnds', 'teacherCourseSeats',
+    for (const id of ['teacherCourseName', 'teacherCourseDescription', 'teacherCourseUrl', 'teacherCourseStarts', 'teacherCourseEnds', 'teacherCourseSeats',
                       'teacherStudentLimit', 'teacherCourseLimit', 'teacherRateK']) {
         document.getElementById(id).closest('.form-group').hidden = !canApprove;
     }
@@ -451,6 +458,8 @@ document.getElementById('teacherForm').addEventListener('submit', async (event) 
     if (mode === 'make') {
         Object.assign(body, {
             name: document.getElementById('teacherCourseName').value,
+            description: document.getElementById('teacherCourseDescription').value,
+            url: document.getElementById('teacherCourseUrl').value || null,
             starts_on: document.getElementById('teacherCourseStarts').value,
             ends_on: document.getElementById('teacherCourseEnds').value,
             max_seats: Number(document.getElementById('teacherCourseSeats').value),
@@ -504,13 +513,19 @@ function openCourseReview(courseId) {
     });
 }
 
+function courseAbout(course) {
+    const link = course.url ? ` <a href="${escapeHtml(course.url)}" target="_blank" rel="noopener noreferrer">Course page</a>` : '';
+    return course.description || link
+        ? `<div class="muted" style="white-space:pre-wrap">${escapeHtml(course.description || '')}${link}</div>` : '';
+}
+
 function describeRequestedCourse(course) {
     if (!course) return '';
     const last = new Date(new Date(course.ends_at).getTime() - 86400000).toISOString().slice(0, 10);
     const limit = value => value == null ? 'no limit' : Number(value).toLocaleString();
     return `<div class="muted">"${escapeHtml(course.name)}", ${escapeHtml(course.starts_at.slice(0, 10))} to ${escapeHtml(last)},
         ${course.max_seats} seats; per student ${escapeHtml(limit(course.requested_student_limit))},
-        per course ${escapeHtml(limit(course.requested_course_limit))}</div>`;
+        per course ${escapeHtml(limit(course.requested_course_limit))}</div>${courseAbout(course)}`;
 }
 
 function openLegacyRequest(userId, account) {
@@ -677,7 +692,7 @@ async function loadCourses(page = 1) {
         courses.forEach(course => _courses.set(course.id, course));
         tbody.innerHTML = courses.map(course => `
             <tr>
-                <td>${escapeHtml(course.name)}</td>
+                <td>${escapeHtml(course.name)}${courseAbout(course)}</td>
                 <td>${course.teacher_email ? `${escapeHtml(course.teacher_name)} &lt;${escapeHtml(course.teacher_email)}&gt;` : '<span class="muted">deleted</span>'}</td>
                 <td>${isoDateUtc(course.starts_at)} – ${isoDateUtc(new Date(new Date(course.ends_at) - 1))} (UTC)</td>
                 <td>${course.seats_claimed} / ${course.max_seats}</td>

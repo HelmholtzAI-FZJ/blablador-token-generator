@@ -25,7 +25,10 @@ from app import course_mail
 from app.mailer import run_later
 from app.rate_limit import limiter, RATE_LIMITS, user_or_ip
 from app.timeutil import isoformat_utc, utcnow
-from app.validation import DisplayText, ResourceId
+from app.validation import DisplayText, MultilineText, ResourceId
+
+COURSE_DESCRIPTION_MAX = 2000
+COURSE_URL_PATTERN = r"^https?://[^\s\"'<>`]+$"
 
 router = APIRouter(prefix="/courses", tags=["courses"])
 logger = logging.getLogger("token_generator.audit")
@@ -36,16 +39,37 @@ def require_courses_enabled() -> None:
         raise HTTPException(status_code=404, detail="Courses are not enabled")
 
 
-class CreateCourseRequest(BaseModel):
+class CourseDetails(BaseModel):
+    """What a course is: shown to its students and to the administrators."""
     name: Annotated[str, Field(min_length=1, max_length=200), DisplayText]
+    description: Annotated[str, Field(max_length=COURSE_DESCRIPTION_MAX), MultilineText]
+    # A page about the course, shown to its students.
+    url: Annotated[str | None, Field(max_length=500, pattern=COURSE_URL_PATTERN)] = None
     # First and last day, inclusive, in UTC.
     starts_on: date
     ends_on: date
     max_seats: int = Field(..., ge=1)
-    accept_terms: StrictBool
     # Requested quota in tokens; None asks for no limit.
     student_limit: int | None = Field(None, ge=1)
     course_limit: int | None = Field(None, ge=1)
+
+    @field_validator("description")
+    @classmethod
+    def _description_given(cls, value: str) -> str:
+        if not value:
+            raise ValueError("Describe the course")
+        return value
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def _empty_url_is_none(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+        return value or None
+
+
+class CreateCourseRequest(CourseDetails):
+    accept_terms: StrictBool
 
 
 class QuotaRequest(BaseModel):
@@ -56,6 +80,8 @@ class QuotaRequest(BaseModel):
 class CourseResponse(BaseModel):
     id: str
     name: str
+    description: str | None = None
+    url: str | None = None
     starts_at: str
     ends_at: str
     max_seats: int
@@ -82,7 +108,7 @@ class CourseResponse(BaseModel):
             requested_course_limit=course.requested_course_limit,
             student_limit=course.student_limit, course_limit=course.course_limit, rate_k=course.rate_k,
             quota_review_note=course.quota_review_note,
-            id=course.id, name=course.name,
+            id=course.id, name=course.name, description=course.description, url=course.url,
             starts_at=isoformat_utc(course.starts_at), ends_at=isoformat_utc(course.ends_at),
             max_seats=course.max_seats, seats_claimed=course.seats_claimed, active=is_active(course),
             suspended_at=isoformat_utc(course.suspended_at), suspended_reason=course.suspended_reason,
@@ -125,7 +151,7 @@ def join_url(code: str) -> str:
     return f"{get_config().app.api_url.rstrip('/')}/courses/join/{code}"
 
 
-def course_window(body: CreateCourseRequest) -> tuple[datetime, datetime]:
+def course_window(body: CourseDetails) -> tuple[datetime, datetime]:
     settings = get_config().courses
     problem = check_quota_limits(body.student_limit, body.course_limit)
     if problem:
@@ -199,7 +225,7 @@ async def create_course(
     code, code_hash = new_join_code()
     now = utcnow()
     course = Course(
-        name=body.name, teacher_id=user.id, starts_at=starts_at, ends_at=ends_at,
+        name=body.name, description=body.description, url=body.url, teacher_id=user.id, starts_at=starts_at, ends_at=ends_at,
         max_seats=body.max_seats, seats_claimed=0, join_code_hash=code_hash,
         terms_version=settings.terms_version, terms_accepted_at=now,
     )
@@ -251,7 +277,7 @@ async def request_teacher_role(
     now = utcnow()
     settings = get_config().courses
     course = Course(
-        name=body.name, teacher_id=user.id, starts_at=starts_at, ends_at=ends_at,
+        name=body.name, description=body.description, url=body.url, teacher_id=user.id, starts_at=starts_at, ends_at=ends_at,
         max_seats=body.max_seats, seats_claimed=0, join_code_hash=None,
         terms_version=settings.terms_version, terms_accepted_at=now,
         quota_status=QUOTA_TEACHER_REQUEST, requested_student_limit=body.student_limit,

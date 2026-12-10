@@ -289,6 +289,14 @@ curl {{ api_url }}/api/v1/user \
                     <input type="text" id="requestCourseName" maxlength="200" required>
                 </div>
                 <div class="form-group">
+                    <label for="requestCourseDescription">Description (shown to students)</label>
+                    <textarea id="requestCourseDescription" rows="3" maxlength="2000" required></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="requestCourseUrl">Course web page (optional)</label>
+                    <input type="url" id="requestCourseUrl" maxlength="500" placeholder="https://">
+                </div>
+                <div class="form-group">
                     <label for="requestCourseStarts">First day</label>
                     <input type="text" data-iso-date id="requestCourseStarts" required>
                 </div>
@@ -327,6 +335,14 @@ curl {{ api_url }}/api/v1/user \
                 <div class="form-group">
                     <label for="courseName">Course name</label>
                     <input type="text" id="courseName" maxlength="200" required>
+                </div>
+                <div class="form-group">
+                    <label for="courseDescription">Description (shown to students)</label>
+                    <textarea id="courseDescription" rows="3" maxlength="2000" required></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="courseUrl">Course web page (optional)</label>
+                    <input type="url" id="courseUrl" maxlength="500" placeholder="https://">
                 </div>
                 <div class="form-group">
                     <label for="courseStarts">First day</label>

@@ -49,7 +49,7 @@ from app.auth import (
     hash_token, authenticate_local_user, new_pkce_verifier, pkce_challenge,
     decode_access_token, revoke_jwt,
 )
-from app.api import applications, courses, key_requests, tokens, validate, admin, roles
+from app.api import applications, courses, key_requests, tokens, validate, admin, rates, roles
 from app.courses import (
     TEACHER_DELETED, claim_course_tokens, close_courses_of, is_join_code, open_invitation_count,
     requested_course,
@@ -843,6 +843,7 @@ app.include_router(applications.router)
 app.include_router(courses.router)
 app.include_router(admin.router)
 app.include_router(roles.router)
+app.include_router(rates.router)
 app.include_router(key_requests.api_router)
 app.include_router(key_requests.page_router)
 

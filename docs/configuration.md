@@ -199,6 +199,25 @@ built-in `admin` and `teacher`.
 | --- | --- | --- |
 | `max_roles` | `50` | How many roles may be defined, 1–1000. One user can hold at most this many defined roles; the built-in `admin` and `teacher` are not counted. |
 
+## `rate_categories`
+
+Rate categories tell the API gateway how to throttle a user. They are kept
+in the database and edited on the admin panel's **Rates** tab: the
+categories (`external`, `internal`, `elevated`, `punished`, `banned` and
+`superuser` to start with; `superuser` has no limits and is meant for the
+Blablador web frontend), the internal email domains (`fz-juelich.de`, `ptj.de` and
+`helmholtz.de` to start with), and the category set by hand for a user. A
+user with none set is `internal` when their email's domain is exactly an
+internal domain and `external` otherwise. `internal` and `external` cannot be
+renamed or deleted. Token validation reports the category as
+`user.rate_category`; the gateway's limits per category are configured in
+the gateway, not here.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `max_categories` | `50` | How many categories may exist, 2–1000. |
+| `max_internal_domains` | `200` | How many internal domains may be listed, 1–10000. |
+
 ## `smtp`
 
 Outgoing mail. The service emails the administrators (accounts with the admin
@@ -231,6 +250,7 @@ nothing. Requires `smtp.enabled`, otherwise the command refuses to run.
 | `expiry_reminders` | `false` | Send expiry warnings. Nothing is sent while this is false. |
 | `warning_days` | `[30, 7, 1]` | Days before expiry. One mail per threshold, tightest reached last; a token 20 days out reports 30, one 12 hours out reports 1. |
 | `batch_size` | `200` | Tokens handled per run. The remainder wait for the next run, so a backlog never delays the Job past its deadline. |
+| `new_user_admin_mail` | `true` | Mail the administrators (admin accounts and `admin.admin_emails`) whenever an account is created, by a first JSC sign-in or by an administrator; course participants are not reported. The mail warns when another account already uses the same email. Sent by the web process; requires `smtp.enabled`. |
 
 Application tokens are mailed to the application's owners who have signed in,
 plus their creator while that account exists. A token with no reachable

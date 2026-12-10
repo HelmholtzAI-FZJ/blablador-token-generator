@@ -1,0 +1,117 @@
+"""Rate categories: defined in the Rates tab, set per user, reported to the gateway."""
+import pytest
+from sqlalchemy import update
+
+import tests.test_courses as course_tests
+from app.models import InternalDomain, User
+from tests.test_courses import Session, fetch, run_sql
+
+clean_database_afterwards = course_tests.clean_database_afterwards
+
+
+@pytest.fixture
+def client():
+    with course_tests.new_client() as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def admin(client):
+    return Session(client, admin=True)
+
+
+def set_email(client, session: Session, email: str) -> None:
+    client.portal.call(run_sql, update(User).where(User.id == session.user_id).values(email=email))
+
+
+def seed_categories(admin: Session) -> dict[str, str]:
+    ids = {c["name"]: c["id"] for c in admin.get("/api/admin/rate-categories").json()}
+    for name in ("external", "internal", "elevated", "banned"):
+        if name not in ids:
+            response = admin.post("/api/admin/rate-categories", json={"name": name, "description": f"{name} users"})
+            assert response.status_code == 200, response.text
+            ids[name] = response.json()["id"]
+    return ids
+
+
+def validated(client, session: Session) -> dict:
+    token = session.post("/tokens", json={"name": "rate", "expires_in_days": 5}).json()["token"]
+    client.cookies.clear()
+    response = client.post("/api/v1/auth/validate", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200, response.text
+    return response.json()["user"]
+
+
+def test_domains_decide_internal_or_external(client, admin):
+    assert admin.put("/api/admin/internal-domains",
+                     json={"domains": ["FZ-Juelich.de", "@ptj.de", "helmholtz.de.", ""]}).json() == {
+        "domains": ["fz-juelich.de", "helmholtz.de", "ptj.de"]}
+    for email, expected in (("a@fz-juelich.de", "internal"), ("b@PTJ.DE", "internal"),
+                            ("c@helmholtz.de", "internal"), ("d@sub.fz-juelich.de", "external"),
+                            ("e@example.org", "external")):
+        user = Session(client)
+        set_email(client, user, email)
+        info = validated(client, user)
+        assert (info["rate_category"], info["rate_automatic"]) == (expected, True), email
+    assert admin.put("/api/admin/internal-domains", json={"domains": ["not a domain"]}).status_code == 400
+    assert admin.get("/api/admin/internal-domains").json()["domains"] == ["fz-juelich.de", "helmholtz.de", "ptj.de"]
+
+
+def test_category_set_by_hand_wins_and_resets(client, admin):
+    ids = seed_categories(admin)
+    admin.put("/api/admin/internal-domains", json={"domains": ["fz-juelich.de"]})
+    user = Session(client)
+    set_email(client, user, "x@fz-juelich.de")
+    assert admin.put(f"/api/admin/users/{user.user_id}/rate-category", json={"category": "nope"}).status_code == 400
+    set_ = admin.put(f"/api/admin/users/{user.user_id}/rate-category", json={"category": "elevated"})
+    assert set_.json()["rate_category"] == "elevated" and set_.json()["rate_automatic"] is False
+    assert validated(client, user)["rate_category"] == "elevated"
+    listed = admin.get("/api/admin/users", params={"q": "x@fz-juelich.de"}).json()[0]
+    assert (listed["rate_category"], listed["rate_automatic"]) == ("elevated", False)
+    assert [u["id"] for u in admin.get("/api/admin/rate-overrides").json()] == [user.user_id]
+    counts = {c["name"]: c["user_count"] for c in admin.get("/api/admin/rate-categories").json()}
+    assert counts["elevated"] == 1
+    # Renaming follows through; deleting returns the user to automatic.
+    admin.patch(f"/api/admin/rate-categories/{ids['elevated']}", json={"name": "production"})
+    assert validated(client, user)["rate_category"] == "production"
+    assert admin.delete(f"/api/admin/rate-categories/{ids['elevated']}").json()["users_reset"] == 1
+    info = validated(client, user)
+    assert (info["rate_category"], info["rate_automatic"]) == ("internal", True)
+    admin.put(f"/api/admin/users/{user.user_id}/rate-category", json={"category": "banned"})
+    admin.put(f"/api/admin/users/{user.user_id}/rate-category", json={"category": None})
+    assert admin.get("/api/admin/rate-overrides").json() == []
+
+
+def test_automatic_categories_cannot_be_renamed_or_deleted(client, admin):
+    ids = seed_categories(admin)
+    for name in ("internal", "external"):
+        assert admin.patch(f"/api/admin/rate-categories/{ids[name]}", json={"name": "other"}).status_code == 400
+        assert admin.delete(f"/api/admin/rate-categories/{ids[name]}").status_code == 400
+        changed = admin.patch(f"/api/admin/rate-categories/{ids[name]}", json={"description": "new text"})
+        assert changed.status_code == 200 and changed.json()["description"] == "new text"
+    assert admin.patch(f"/api/admin/rate-categories/{ids['banned']}", json={"name": "internal"}).status_code == 400
+    assert admin.post("/api/admin/rate-categories", json={"name": "elevated"}).status_code == 409
+    assert admin.post("/api/admin/rate-categories", json={"name": "Bad Name"}).status_code == 422
+
+
+def test_category_limit(client, admin, monkeypatch):
+    from app.config import get_config
+    existing = len(admin.get("/api/admin/rate-categories").json())
+    monkeypatch.setattr(get_config().rate_categories, "max_categories", existing + 2)
+    assert admin.post("/api/admin/rate-categories", json={"name": "limit-one"}).status_code == 200
+    assert admin.post("/api/admin/rate-categories", json={"name": "limit-two"}).status_code == 200
+    assert admin.post("/api/admin/rate-categories", json={"name": "limit-three"}).status_code == 400
+
+
+def test_only_admins_manage_rates(client):
+    user = Session(client)
+    for method, path in (("get", "/api/admin/rate-categories"), ("get", "/api/admin/internal-domains"),
+                         ("get", "/api/admin/rate-overrides")):
+        assert getattr(user, method)(path).status_code == 403
+    assert user.put("/api/admin/internal-domains", json={"domains": []}).status_code == 403
+    assert user.put(f"/api/admin/users/{user.user_id}/rate-category", json={"category": None}).status_code == 403
+
+
+def test_domains_are_stored(client, admin):
+    admin.put("/api/admin/internal-domains", json={"domains": ["fz-juelich.de"]})
+    assert client.portal.call(fetch, InternalDomain.__table__.select()) == ["fz-juelich.de"]

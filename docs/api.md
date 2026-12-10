@@ -39,7 +39,8 @@ case-insensitive; no request body is needed and no CSRF token is involved.
       "token_type": "application",
       "user": {"id": "0b9a2c1e-5f8d-4c55-9a4e-2c8f0f5b7e11", "email": "a.user@example.org", "name": "A. User",
                "course_user": false, "roles": ["teacher", "operator"],
-               "can_administer": false, "can_teach": true},
+               "can_administer": false, "can_teach": true,
+               "rate_category": "internal", "rate_automatic": true},
       "application": {"id": "7d4e0a52-2b1f-4f3a-8c61-0e9d3b6a2f40", "name": "Nightly evaluation"}
     }
     ```
@@ -57,7 +58,10 @@ case-insensitive; no request body is needed and no CSRF token is involved.
     panel, by name (empty when none). `user.can_administer` and
     `user.can_teach` say whether any of those roles lets the user administer
     or run courses; check these rather than role names, since a defined role
-    can grant either.
+    can grant either. `user.rate_category` is how the API gateway should
+    throttle the user: a category an administrator set on the Rates tab
+    (`rate_automatic: false`), or `internal`/`external` by the email's domain
+    (`rate_automatic: true`; see [`rate_categories`](configuration.md#rate_categories)).
 
     A course token (`blablador-course-…`) adds `course` with its `id`,
     `name`, `starts_at`, `ends_at` and `student_id`. A token mailed to an
@@ -141,7 +145,7 @@ Authorization: Bearer blablador-6f1c…
 ```
 
 Returns `email` (at the top level, as in the validation response; `null`
-for application tokens), `user` (`id`, `email`, `name`, `course_user`, `roles`, `can_administer`, `can_teach`),
+for application tokens), `user` (`id`, `email`, `name`, `course_user`, `roles`, `can_administer`, `can_teach`, `rate_category`, `rate_automatic`),
 `token_type`, `application` and `course`, as in the validation response, or `401` for a missing, revoked or expired token.
 
 ## Token management
@@ -308,9 +312,9 @@ may join one with its link.
 
 | Method and path | Body | Result |
 | --- | --- | --- |
-| `POST /courses` | `{"name", "starts_on", "ends_on", "max_seats", "accept_terms": true, "student_limit", "course_limit"}` | Teachers only. Creates a course (dates are `YYYY-MM-DD`, inclusive, UTC) and returns it with its `join_url`, shown only here. The limits (tokens; optional, omitted means no limit) are the quota requested from the administrators. `400` if it would end after the teacher role does (`teacher_until` minus `courses.teacher_role_grace_days`) |
-| `POST /courses/teacher-request` | `{"name", "starts_on", "ends_on", "max_seats", "accept_terms": true, "student_limit", "course_limit"}` | Asks the administrators for the teacher role to run this course (needs `courses.allow_teacher_requests`); the course is checked like `POST /courses` and held as `quota_status: "teacher_request"`, which nobody can join. Asking again while the request is open changes nothing and sends no mail. Returns `teacher_requested_at` and `course`; `409` if you already are a teacher, `403` for a course user |
-| `GET /courses` | | Your courses: `id`, `name`, `starts_at`, `ends_at`, `max_seats`, `seats_claimed`, `active`, `suspended_at`, `suspended_reason`, `quota_status` (`pending`, `approved`, `rejected`, `teacher_request`), `quota_approved`, `requested_student_limit`, `requested_course_limit`, `student_limit`, `course_limit`, `rate_k`, `quota_review_note` |
+| `POST /courses` | `{"name", "description", "url", "starts_on", "ends_on", "max_seats", "accept_terms": true, "student_limit", "course_limit"}` | Teachers only. Creates a course (`description` is required, up to 2000 characters, line breaks allowed, shown to students on the join page; `url` is an optional `http(s)://` link to the course's web page; dates are `YYYY-MM-DD`, inclusive, UTC) and returns it with its `join_url`, shown only here. The limits (tokens; optional, omitted means no limit) are the quota requested from the administrators. `400` if it would end after the teacher role does (`teacher_until` minus `courses.teacher_role_grace_days`) |
+| `POST /courses/teacher-request` | `{"name", "description", "url", "starts_on", "ends_on", "max_seats", "accept_terms": true, "student_limit", "course_limit"}` | Asks the administrators for the teacher role to run this course (needs `courses.allow_teacher_requests`); the course is checked like `POST /courses` and held as `quota_status: "teacher_request"`, which nobody can join. Asking again while the request is open changes nothing and sends no mail. Returns `teacher_requested_at` and `course`; `409` if you already are a teacher, `403` for a course user |
+| `GET /courses` | | Your courses: `id`, `name`, `description`, `url`, `starts_at`, `ends_at`, `max_seats`, `seats_claimed`, `active`, `suspended_at`, `suspended_reason`, `quota_status` (`pending`, `approved`, `rejected`, `teacher_request`), `quota_approved`, `requested_student_limit`, `requested_course_limit`, `student_limit`, `course_limit`, `rate_k`, `quota_review_note` |
 | `PUT /courses/{id}/quota` | `{"student_limit", "course_limit"}` | Requests the quota again while it is not approved (after a rejection, say); `409` once approved. Students get tokens and invitations can be sent only once it is approved (with `courses.require_quota_approval`) |
 | `GET /courses/{id}` | | One of your courses |
 | `GET /courses/{id}/seats` | | Everyone with a seat, with `token_status` (`active`, `revoked`, `expired`, `deleted`), `last_used_at`, `use_count`, `course_user` and `joined_via` (`link` or `invitation`) |
@@ -350,10 +354,10 @@ Administrator session plus `X-CSRF-Token`, as above. Lists are paged with
 | `GET /api/admin/courses/{id}/seats` | | Everyone with a seat in a course, as teachers see it |
 | `GET /api/admin/courses/{id}/invitations` | | A course's invitations as teachers see them, plus `link` for unused ones when `courses.admin_can_view_invitation_links` is on (testing) |
 | `DELETE /api/admin/courses/{id}` | | Deletes any course, running or not, with its tokens, students and invitations |
-| `GET /api/admin/users` | | Optional `q` matches part of the email, name or OAuth subject, ignoring case. Accounts: `id`, `email`, `name`, `is_admin`, `is_teacher` (the built-in roles), `teacher_requested_at` (when the user asked for the teacher role; cleared when it is approved or denied), `teacher_request_course` (the requested course: `id`, `name`, `starts_at`, `ends_at`, `max_seats`, `requested_student_limit`, `requested_course_limit`, `role_ends_at`), `teacher_until` (when the teacher role ends), `roles` (every role held, built-in first), `can_administer` and `can_teach` (from a built-in or defined role), `is_course_user` (created by a course invitation; cannot sign in, and cannot be given a password or a role), `created_at`, `unity_id` (OAuth subject), `has_password` |
+| `GET /api/admin/users` | | Optional `q` matches part of the email, name or OAuth subject, ignoring case. Accounts: `id`, `email`, `name`, `is_admin`, `is_teacher` (the built-in roles), `teacher_requested_at` (when the user asked for the teacher role; cleared when it is approved or denied), `teacher_request_course` (the requested course: `id`, `name`, `description`, `url`, `starts_at`, `ends_at`, `max_seats`, `requested_student_limit`, `requested_course_limit`, `role_ends_at`), `teacher_until` (when the teacher role ends), `roles` (every role held, built-in first), `can_administer` and `can_teach` (from a built-in or defined role), `is_course_user` (created by a course invitation; cannot sign in, and cannot be given a password or a role), `created_at`, `unity_id` (OAuth subject), `has_password`, `rate_category` and `rate_automatic` (as in token validation) |
 | `POST /api/admin/users` | `{"email", "name", "password", "is_admin"}` | Creates a **local** password account |
 | `PATCH /api/admin/users/{id}` | any of `name`, `password` (local accounts only), `is_admin`, `is_teacher` (only `false`), `teacher_requested` (only `false`) | Updates the account; a password or admin role change ends its sessions; `is_teacher: false` removes the role and closes the teacher's active courses. `teacher_requested: false` denies an open request like `.../teacher-request/deny` without a note. `is_teacher: true` is refused (`400`): the role is given for a course |
-| `POST /api/admin/users/{id}/teacher` | `{"name", "starts_on", "ends_on", "max_seats", "student_limit", "course_limit", "rate_k"}` | **Make Teacher**: creates the course for the user, approved with these limits, and gives the teacher role until `courses.teacher_role_grace_days` after it ends. Mails the user and the administrators. `409` if already a teacher or a request is open |
+| `POST /api/admin/users/{id}/teacher` | `{"name", "description", "url", "starts_on", "ends_on", "max_seats", "student_limit", "course_limit", "rate_k"}` | **Make Teacher**: creates the course for the user, approved with these limits, and gives the teacher role until `courses.teacher_role_grace_days` after it ends. Mails the user and the administrators. `409` if already a teacher or a request is open |
 | `POST /api/admin/users/{id}/teacher-request/approve` | optional `{"student_limit", "course_limit", "rate_k"}` | Approves an open request: gives the teacher role until `courses.teacher_role_grace_days` after the requested course ends and approves the course; a limit left out takes the request, `null` means no limit. Mails the user. `409` without an open request, or for a request that names no course (from before courses were required) |
 | `POST /api/admin/users/{id}/teacher-request/deny` | optional `{"note"}` | Denies an open request and closes its course; mails the user, with the note |
 | `PUT /api/admin/users/{id}/roles` | `{"roles": ["admin", "operator", ...]}` | Replaces every role the account holds, built-in and defined; same effects as `PATCH` on a change of administration or teaching. Adding `teacher` to an account without it is refused (`400`): use `POST .../teacher` |
@@ -361,6 +365,14 @@ Administrator session plus `X-CSRF-Token`, as above. Lists are paged with
 | `POST /api/admin/roles` | `{"name", "description", "grants_admin", "grants_teaching"}` | Defines a role; names are lowercase slugs, at most `roles.max_roles` roles |
 | `PATCH /api/admin/roles/{id}` | any of `name`, `description`, `grants_admin`, `grants_teaching` | Changes a defined role; applies to everyone holding it |
 | `DELETE /api/admin/roles/{id}` | | Deletes a defined role and takes it from everyone holding it |
+| `GET /api/admin/rate-categories` | | Rate categories: `id`, `name`, `description`, `automatic` (`internal` and `external`, which cannot be renamed or deleted), `user_count` (users it was set for by hand), `created_at` |
+| `POST /api/admin/rate-categories` | `{"name", "description"}` | Creates a category; names are lowercase slugs, at most `rate_categories.max_categories`. `409` if the name exists |
+| `PATCH /api/admin/rate-categories/{id}` | `{"name", "description"}` | Renames or describes a category; its users follow the new name |
+| `DELETE /api/admin/rate-categories/{id}` | | Deletes a category; its users go back to automatic. Returns `users_reset` |
+| `GET /api/admin/internal-domains` | | `{"domains": [...]}`: users on exactly these email domains are `internal` unless set otherwise |
+| `PUT /api/admin/internal-domains` | `{"domains": [...]}` | Replaces the list (case and a leading `@` are ignored); `400` for anything that is not a domain name |
+| `GET /api/admin/rate-overrides` | | Users whose category was set by hand: `id`, `email`, `name`, `rate_category`, `rate_automatic` |
+| `PUT /api/admin/users/{id}/rate-category` | `{"category": "elevated"}` or `{"category": null}` | Sets the user's category, or returns them to automatic |
 | `DELETE /api/admin/users/{id}` | | Deletes the account and its tokens and blocks it from signing in again |
 | `POST /api/admin/users/{id}/revoke-credentials` | | Revokes all of the account's tokens and ends its sessions |
 | `POST /api/admin/users/restore-oauth` | `{"email": "<email when deleted>"}` or `{"subject": "<exact OAuth subject>"}` | Lets deleted OAuth accounts sign in again (as new, empty accounts). By email it lifts every deleted OAuth account that had the address and answers 404 if none did; `deletions_lifted` gives the number |

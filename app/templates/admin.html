@@ -137,6 +137,7 @@
             <div class="tab active" data-action="switch-tab" data-tab="tokens">Tokens</div>
             <div class="tab" data-action="switch-tab" data-tab="users">Users</div>
             <div class="tab" data-action="switch-tab" data-tab="roles">Roles</div>
+            <div class="tab" data-action="switch-tab" data-tab="rates">Rates</div>
             <div class="tab" data-action="switch-tab" data-tab="courses">Courses</div>
             <div class="tab" data-action="switch-tab" data-tab="applications">Applications</div>
         </div>
@@ -271,12 +272,66 @@
                             <th>Name</th>
                             <th>Type</th>
                             <th>Roles</th>
+                            <th>Rate</th>
                             <th>Created</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody id="usersTableBody">
-                        <tr><td colspan="6" class="empty">Loading...</td></tr>
+                        <tr><td colspan="7" class="empty">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="rates-tab" class="tab-content">
+            <div class="card">
+                <h2>Rate categories</h2>
+                <p>The API gateway throttles each user by their rate category. A user is <strong>internal</strong> when their email's domain is one of the internal domains below and <strong>external</strong> otherwise, unless a category is set for them by hand (Users tab, <em>Rate</em>). internal and external cannot be renamed or deleted; deleting another category returns its users to automatic. The limits of each category are configured in the gateway. Gateways may cache a validation for a few minutes.</p>
+                <div class="card">
+                    <h3 id="categoryFormTitle">Create Category</h3>
+                    <form id="categoryForm">
+                        <input type="hidden" id="categoryId">
+                        <div class="form-group">
+                            <label for="categoryName">Name</label>
+                            <input type="text" id="categoryName" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" title="Lowercase letters, digits, - or _, starting with a letter" autocomplete="off" spellcheck="false">
+                        </div>
+                        <div class="form-group">
+                            <label for="categoryDescription">Description</label>
+                            <input type="text" id="categoryDescription" maxlength="255">
+                        </div>
+                        <button type="submit" class="btn btn-success" id="categorySubmit">Create Category</button>
+                        <button type="button" class="btn" style="background:#95a5a6; display:none;" id="categoryCancel" data-action="cancel-category-edit">Cancel</button>
+                    </form>
+                </div>
+                <table>
+                    <thead>
+                        <tr><th>Category</th><th>Description</th><th>Users set by hand</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody id="categoriesTableBody">
+                        <tr><td colspan="4" class="empty">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="card">
+                <h2>Internal domains</h2>
+                <p>One per line. A user is internal when the part of their email after the @ is exactly one of these (subdomains are not included).</p>
+                <form id="domainsForm">
+                    <div class="form-group">
+                        <label for="internalDomains">Domains</label>
+                        <textarea id="internalDomains" rows="6" spellcheck="false"></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-success">Save Domains</button>
+                </form>
+            </div>
+            <div class="card">
+                <h2>Users with a category set by hand</h2>
+                <table>
+                    <thead>
+                        <tr><th>Email</th><th>Name</th><th>Category</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody id="overridesTableBody">
+                        <tr><td colspan="4" class="empty">Loading...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -391,6 +446,21 @@
             </div>
         </div>
     </div>
+    <!-- Rate category of one user -->
+    <div id="rateModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000; justify-content:center; align-items:center;">
+        <div class="card" style="max-width:480px; width:calc(100% - 2rem); margin:0 auto; max-height:90vh; overflow-y:auto;">
+            <h2>Rate Category</h2>
+            <p id="rateModalAccount" style="margin-bottom:1rem; color:#666;"></p>
+            <div class="form-group">
+                <label for="rateModalCategory">Category</label>
+                <select id="rateModalCategory"></select>
+            </div>
+            <div style="display:flex; gap:0.5rem; margin-top:1rem;">
+                <button class="btn btn-success" data-action="submit-user-rate">Save</button>
+                <button class="btn" style="background:#95a5a6;" data-action="close-user-rate">Cancel</button>
+            </div>
+        </div>
+    </div>
     <!-- Teacher role for a course: Make Teacher, or approving a request -->
     <div id="teacherModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000; justify-content:center; align-items:center;">
         <form id="teacherForm" class="card" style="max-width:480px; width:calc(100% - 2rem); margin:0 auto; max-height:90vh; overflow-y:auto;">
@@ -400,6 +470,14 @@
             <div class="form-group">
                 <label for="teacherCourseName">Course name</label>
                 <input type="text" id="teacherCourseName" maxlength="200" required>
+            </div>
+            <div class="form-group">
+                <label for="teacherCourseDescription">Description (shown to students)</label>
+                <textarea id="teacherCourseDescription" rows="3" maxlength="2000" required></textarea>
+            </div>
+            <div class="form-group">
+                <label for="teacherCourseUrl">Course web page (optional)</label>
+                <input type="url" id="teacherCourseUrl" maxlength="500" placeholder="https://">
             </div>
             <div class="form-group">
                 <label for="teacherCourseStarts">First day</label>
@@ -439,5 +517,6 @@
     </div>
     <script src="/static/common.js"></script>
     <script src="/static/admin.js"></script>
+    <script src="/static/rates.js"></script>
 </body>
 </html>
