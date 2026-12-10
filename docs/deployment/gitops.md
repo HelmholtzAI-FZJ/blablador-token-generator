@@ -15,6 +15,9 @@ apps/token-generator/
   values.yaml                # chart values: digests, hosts, policies
   manifests/sealed/          # SealedSecrets (ciphertext only)
   manifests/tls/             # cert-manager Certificates and Issuers
+bootstrap/
+  root.yaml                  # app-of-apps that owns every Application
+  project.yaml               # AppProject scope for that root
 argocd/projects/
   token-generator.yaml       # AppProject: what the app may deploy
 ```
@@ -29,7 +32,7 @@ The chart is referenced by release tag:
 ```yaml
 sources:
   - repoURL: https://github.com/HelmholtzAI-FZJ/blablador-token-generator.git
-    targetRevision: v1.6.1
+    targetRevision: vX.Y.Z   # release tag, moved by the promotion
     path: helm/blablador-token-generator
     helm:
       releaseName: tokens
@@ -131,9 +134,24 @@ Review the promotion pull request against the release notes, preview it with
 `argocd app diff token-generator`, and merge. Roll back by reverting the
 commit.
 
-`application.yml` is bootstrapped by hand, so a change to the Application
-itself (sync policy, sources) also needs `kubectl apply -f
-apps/token-generator/application.yml` once the commit is on `main`.
+Every Application object is owned by `blablador-root`, an app-of-apps that
+syncs `apps/*/application.yml` into the `argocd` namespace. A change to the
+Application itself (chart tag, sources, sync policy) therefore lands by merging,
+like every other change: the root applies it and the child app re-renders.
+
+The root is the one object created by hand, once per cluster, after Argo CD
+itself is installed:
+
+```bash
+kubectl apply -f bootstrap/project.yaml
+kubectl apply -f bootstrap/root.yaml
+```
+
+Do not `kubectl apply` an Application afterwards. It would be overwritten by the
+root on its next sync, and a difference between Git and the cluster is exactly
+the drift this setup removes. Keep write access to `bootstrap/` and
+`apps/*/application.yml` restricted: those files grant deploy rights over
+everything Argo CD can reach.
 
 ## Prune and protected objects
 
@@ -154,6 +172,9 @@ The chart sets both on the backup PVC and on the SQLite PVC. `Prune=false` is
 an exemption, not an enablement: pruning may stay on globally while the dumps
 are never deleted. The PostgreSQL data PVC needs no annotation — it comes from
 `volumeClaimTemplates` and never appears in the rendered manifests.
+
+Pruning is on: the annotation was verified on the live backup PVC before
+`syncPolicy.automated.prune` was set to `true`.
 
 Enabling `prune: true` before such an annotation is live on the object makes
 the next `postgresql.backup.enabled: false` destroy the backups. Order matters:
