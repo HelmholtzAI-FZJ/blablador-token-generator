@@ -158,8 +158,9 @@ without further approval.
 
 The final `promote` job turns the published digests into a deployment: it
 checks out the private `blablador-k8s` repository on `main`, runs that
-repository's `scripts/promote.sh` with the tag and the three digests, and opens
-the branch `promote/vX.Y.Z` as a pull request. Review the digests against the
+repository's `scripts/promote.sh` with the tag and the digests that changed
+(`-` for a datastore image this release did not rebuild), and opens the branch
+`promote/vX.Y.Z` as a pull request. Review the digests against the
 release notes and merge; Argo CD syncs `main`, so the merge is the deployment.
 Reverting the commit rolls back. Re-running a release force-updates the same
 branch and pull request, and does nothing once the promotion is on `main`.
