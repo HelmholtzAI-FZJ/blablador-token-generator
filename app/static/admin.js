@@ -109,9 +109,8 @@ async function loadUsers(page = 1) {
                     ${user.is_teacher
                         ? `<button class="btn btn-small" data-action="remove-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Remove Teacher</button>`
                         : user.teacher_requested_at || !COURSES_ENABLED ? '' : `<button class="btn btn-small" data-action="make-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Make Teacher</button>`}
-                    ${user.teacher_requested_at && user.teacher_request_course ? `<button class="btn btn-small" data-action="approve-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-course="${escapeHtml(JSON.stringify(user.teacher_request_course))}">Approve</button>` : ''}
-                    ${user.teacher_requested_at ? `
-                    <button class="btn btn-small" data-action="decline-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Deny</button>` : ''}`}
+                    ${user.teacher_requested_at && user.teacher_request_course ? `<button class="btn btn-small btn-success" data-action="approve-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-course="${escapeHtml(JSON.stringify(user.teacher_request_course))}">Review request</button>` : ''}
+                    ${user.teacher_requested_at && !user.teacher_request_course ? `<button class="btn btn-small" data-action="decline-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Deny</button>` : ''}`}
                     <button class="btn btn-small btn-danger" data-action="revoke-credentials" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Revoke All Credentials</button>
                     <button class="btn btn-small btn-danger" data-action="delete-user" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Delete</button>
                 </td>
@@ -362,9 +361,12 @@ async function removeTeacher(userId, account) {
     loadUsers(usersPage);
 }
 
-// The teacher dialog: Make Teacher describes a new course; approving a
-// request shows the requested course and lets the quota be changed.
+// One review dialog for courses and teacher roles:
+//   make    - Make Teacher: the admin describes a new course
+//   request - a teacher-role request: approve (quota may change) or deny
+//   quota   - a course's quota: approve, change, or reject a pending one
 let _teacherModal = null;
+const _courses = new Map();
 
 function setTeacherField(id, value, editable) {
     const input = document.getElementById(id);
@@ -372,20 +374,45 @@ function setTeacherField(id, value, editable) {
     input.disabled = !editable;
 }
 
-function openTeacherModal(userId, account, course) {
-    _teacherModal = {userId, approving: Boolean(course)};
-    document.getElementById('teacherModalTitle').textContent = course ? 'Approve teacher request' : 'Make Teacher';
-    document.getElementById('teacherModalSubmit').textContent = course ? 'Approve' : 'Make Teacher';
+function lastDayOf(course) {
+    return new Date(new Date(course.ends_at).getTime() - 86400000).toISOString().slice(0, 10);
+}
+
+const MODAL_TEXT = {
+    make: {title: 'Make Teacher', submit: 'Make Teacher', reject: null},
+    request: {title: 'Teacher-role request', submit: 'Approve', reject: 'Deny'},
+    quota: {title: 'Course quota', submit: 'Approve quota', reject: 'Reject quota'},
+};
+
+function openTeacherModal({mode, userId = null, courseId = null, account = '', course = null,
+                           studentLimit = null, courseLimit = null, rateK = null, canReject = false,
+                           canApprove = true}) {
+    _teacherModal = {mode, userId, courseId};
+    const text = MODAL_TEXT[mode];
+    document.getElementById('teacherModalTitle').textContent = text.title;
+    document.getElementById('teacherModalSubmit').textContent =
+        mode === 'quota' && !canReject ? 'Change quota' : text.submit;
+    document.getElementById('teacherModalSubmit').hidden = !canApprove;
     document.getElementById('teacherModalAccount').textContent = account;
-    const lastDay = course
-        ? new Date(new Date(course.ends_at).getTime() - 86400000).toISOString().slice(0, 10) : '';
-    setTeacherField('teacherCourseName', course?.name, !course);
-    setTeacherField('teacherCourseStarts', course?.starts_at.slice(0, 10), !course);
-    setTeacherField('teacherCourseEnds', lastDay, !course);
-    setTeacherField('teacherCourseSeats', course?.max_seats, !course);
-    setTeacherField('teacherStudentLimit', course?.requested_student_limit, true);
-    setTeacherField('teacherCourseLimit', course?.requested_course_limit, true);
-    setTeacherField('teacherRateK', '', true);
+    document.getElementById('teacherModalRoleNote').hidden = mode === 'quota';
+    const reject = document.getElementById('teacherModalReject');
+    reject.hidden = !canReject;
+    reject.textContent = text.reject || '';
+    document.getElementById('teacherNoteGroup').hidden = !canReject;
+    document.getElementById('teacherNote').value = '';
+    document.getElementById('teacherModalError').hidden = true;
+    const editable = mode === 'make';
+    setTeacherField('teacherCourseName', course?.name, editable);
+    setTeacherField('teacherCourseStarts', course?.starts_at.slice(0, 10), editable);
+    setTeacherField('teacherCourseEnds', course ? lastDayOf(course) : '', editable);
+    setTeacherField('teacherCourseSeats', course?.max_seats, editable);
+    setTeacherField('teacherStudentLimit', studentLimit, true);
+    setTeacherField('teacherCourseLimit', courseLimit, true);
+    setTeacherField('teacherRateK', rateK, true);
+    for (const id of ['teacherCourseName', 'teacherCourseStarts', 'teacherCourseEnds', 'teacherCourseSeats',
+                      'teacherStudentLimit', 'teacherCourseLimit', 'teacherRateK']) {
+        document.getElementById(id).closest('.form-group').hidden = !canApprove;
+    }
     document.getElementById('teacherModal').style.display = 'flex';
 }
 
@@ -399,39 +426,92 @@ function numberOrNull(id) {
     return value === '' ? null : Number(value);
 }
 
-document.getElementById('teacherForm').addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (!_teacherModal) return;
-    const {userId, approving} = _teacherModal;
-    const body = {
-        student_limit: numberOrNull('teacherStudentLimit'),
-        course_limit: numberOrNull('teacherCourseLimit'),
-    };
-    const rateK = numberOrNull('teacherRateK');
-    if (rateK !== null) body.rate_k = rateK;
-    if (!approving) {
-        Object.assign(body, {
-            name: document.getElementById('teacherCourseName').value,
-            starts_on: document.getElementById('teacherCourseStarts').value,
-            ends_on: document.getElementById('teacherCourseEnds').value,
-            max_seats: Number(document.getElementById('teacherCourseSeats').value),
-        });
-    }
-    const url = approving
-        ? `/api/admin/users/${encodeURIComponent(userId)}/teacher-request/approve`
-        : `/api/admin/users/${encodeURIComponent(userId)}/teacher`;
+function reloadAfterReview() {
+    loadUsers(usersPage);
+    loadCourses(coursesPage);
+}
+
+async function sendReview(url, body) {
     const response = await fetch(url, {
         method: 'POST',
         headers: csrfHeaders({'Content-Type': 'application/json'}),
         body: JSON.stringify(body),
     });
     if (!response.ok) {
-        alert((approving ? 'Approval failed: ' : 'Make Teacher failed: ') + await errorMessage(response));
+        const error = document.getElementById('teacherModalError');
+        error.textContent = await errorMessage(response);
+        error.hidden = false;
         return;
     }
     closeTeacherModal();
-    loadUsers(usersPage);
+    reloadAfterReview();
+}
+
+document.getElementById('teacherForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!_teacherModal) return;
+    const {mode, userId, courseId} = _teacherModal;
+    const body = {
+        student_limit: numberOrNull('teacherStudentLimit'),
+        course_limit: numberOrNull('teacherCourseLimit'),
+    };
+    const rateK = numberOrNull('teacherRateK');
+    if (rateK !== null) body.rate_k = rateK;
+    if (mode === 'make') {
+        Object.assign(body, {
+            name: document.getElementById('teacherCourseName').value,
+            starts_on: document.getElementById('teacherCourseStarts').value,
+            ends_on: document.getElementById('teacherCourseEnds').value,
+            max_seats: Number(document.getElementById('teacherCourseSeats').value),
+        });
+        await sendReview(`/api/admin/users/${encodeURIComponent(userId)}/teacher`, body);
+    } else if (mode === 'request') {
+        await sendReview(`/api/admin/users/${encodeURIComponent(userId)}/teacher-request/approve`, body);
+    } else {
+        await sendReview(`/api/admin/courses/${encodeURIComponent(courseId)}/quota/approve`, body);
+    }
 });
+
+async function rejectFromModal() {
+    if (!_teacherModal) return;
+    const {mode, userId, courseId} = _teacherModal;
+    const note = document.getElementById('teacherNote').value.trim();
+    if (mode === 'request') {
+        await sendReview(`/api/admin/users/${encodeURIComponent(userId)}/teacher-request/deny`, {note: note || null});
+        return;
+    }
+    if (!note) {
+        const error = document.getElementById('teacherModalError');
+        error.textContent = 'Give a reason; the teacher sees it.';
+        error.hidden = false;
+        return;
+    }
+    await sendReview(`/api/admin/courses/${encodeURIComponent(courseId)}/quota/reject`, {note});
+}
+
+function openRequestReview(userId, account, course) {
+    openTeacherModal({
+        mode: 'request', userId, account, course, canReject: true,
+        studentLimit: course.requested_student_limit, courseLimit: course.requested_course_limit,
+    });
+}
+
+function openCourseReview(courseId) {
+    const course = _courses.get(courseId);
+    if (!course) return;
+    const teacher = course.teacher_email ? `${course.teacher_name} <${course.teacher_email}>` : '';
+    if (course.quota_status === 'teacher_request') {
+        openRequestReview(course.teacher_id, teacher, course);
+        return;
+    }
+    const approved = course.quota_status === 'approved';
+    openTeacherModal({
+        mode: 'quota', courseId, account: teacher, course, canReject: course.quota_status === 'pending',
+        studentLimit: approved ? course.student_limit : course.requested_student_limit,
+        courseLimit: approved ? course.course_limit : course.requested_course_limit,
+        rateK: course.rate_k,
+    });
+}
 
 function describeRequestedCourse(course) {
     if (!course) return '';
@@ -442,16 +522,10 @@ function describeRequestedCourse(course) {
         per course ${escapeHtml(limit(course.requested_course_limit))}</div>`;
 }
 
-async function declineTeacher(userId, account) {
-    const note = prompt(`Deny the teacher-role request of ${account}? They are told by email; you may add a reason:`, '');
-    if (note === null) return;
-    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/teacher-request/deny`, {
-        method: 'POST',
-        headers: csrfHeaders({'Content-Type': 'application/json'}),
-        body: JSON.stringify({note: note.trim() || null}),
-    });
-    if (!response.ok) alert('Deny failed: ' + await errorMessage(response));
-    loadUsers(usersPage);
+function openLegacyRequest(userId, account) {
+    // A request from before requests named a course: it can only be denied.
+    openTeacherModal({mode: 'request', userId, account: `${account} (request names no course)`,
+                      canReject: true, canApprove: false});
 }
 
 // Roles: the built-in admin and teacher, and those administrators define.
@@ -608,6 +682,8 @@ async function loadCourses(page = 1) {
             tbody.innerHTML = '<tr><td colspan="7" class="empty">No courses</td></tr>';
             return;
         }
+        _courses.clear();
+        courses.forEach(course => _courses.set(course.id, course));
         tbody.innerHTML = courses.map(course => `
             <tr>
                 <td>${escapeHtml(course.name)}</td>
@@ -616,8 +692,9 @@ async function loadCourses(page = 1) {
                 <td>${course.seats_claimed} / ${course.max_seats}</td>
                 <td>${adminQuotaText(course)}</td>
                 <td>${course.suspended_at ? `Closed: ${escapeHtml(course.suspended_reason || '')}` : (course.active ? 'Active' : 'Ended')}</td>
-                <td>${course.active ? `<button class="btn btn-small" data-action="approve-quota" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}" data-student="${(course.quota_status === 'approved' ? course.student_limit : course.requested_student_limit) ?? ''}" data-course="${(course.quota_status === 'approved' ? course.course_limit : course.requested_course_limit) ?? ''}" data-rate="${course.rate_k ?? ''}">${course.quota_status === 'approved' ? 'Change quota' : 'Approve quota'}</button>` : ''}
-                    ${course.active && course.quota_status === 'pending' ? `<button class="btn btn-small btn-danger" data-action="reject-quota" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}">Reject quota</button>` : ''}
+                <td>${course.active ? `<button class="btn btn-small${course.quota_status === 'approved' ? '' : ' btn-success'}" data-action="review-course" data-id="${escapeHtml(course.id)}">${
+                        course.quota_status === 'teacher_request' ? 'Review request'
+                        : course.quota_status === 'approved' ? 'Change quota' : 'Review quota'}</button>` : ''}
                     <button class="btn btn-small" data-action="course-invitations" data-id="${escapeHtml(course.id)}">Students</button>
                     ${course.active
                     ? `<button class="btn btn-small btn-danger" data-action="suspend-course" data-id="${escapeHtml(course.id)}" data-name="${escapeHtml(course.name)}">Suspend</button>`
@@ -697,46 +774,6 @@ function adminQuotaText(course) {
     return `<strong>Pending</strong><br><span class="muted">${requested}</span>`;
 }
 
-function askNumber(question, current, check) {
-    const answer = prompt(question, current);
-    if (answer === null) return undefined;
-    if (answer.trim() === '') return null;
-    const value = Number(answer);
-    if (!check(value)) {
-        alert('That value is not allowed');
-        return undefined;
-    }
-    return value;
-}
-
-async function approveQuota(el) {
-    const whole = (value) => Number.isInteger(value) && value >= 1;
-    const studentLimit = askNumber(`Tokens per student for "${el.dataset.name}" (empty: no limit)`, el.dataset.student, whole);
-    if (studentLimit === undefined) return;
-    const courseLimit = askNumber('Tokens for the whole course (empty: no limit)', el.dataset.course, whole);
-    if (courseLimit === undefined) return;
-    const rateK = askNumber('rateK, the rate-limit factor for students, between 0 and 1 (empty: default)', el.dataset.rate,
-        (value) => value > 0 && value < 1);
-    if (rateK === undefined) return;
-    const body = {student_limit: studentLimit, course_limit: courseLimit};
-    if (rateK !== null) body.rate_k = rateK;
-    const response = await fetch(`/api/admin/courses/${encodeURIComponent(el.dataset.id)}/quota/approve`, {
-        method: 'POST', headers: csrfHeaders({'Content-Type': 'application/json'}), body: JSON.stringify(body),
-    });
-    if (!response.ok) alert(`Quota not approved: ${await errorMessage(response)}`);
-    loadCourses(coursesPage);
-}
-
-async function rejectQuota(el) {
-    const note = prompt(`Why is the quota of "${el.dataset.name}" rejected? The teacher sees this note.`);
-    if (!note) return;
-    const response = await fetch(`/api/admin/courses/${encodeURIComponent(el.dataset.id)}/quota/reject`, {
-        method: 'POST', headers: csrfHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({note}),
-    });
-    if (!response.ok) alert(`Quota not rejected: ${await errorMessage(response)}`);
-    loadCourses(coursesPage);
-}
-
 async function suspendCourse(courseId, name) {
     if (!confirm(`Suspend "${name}" and revoke all its tokens? This cannot be undone.`)) return;
     const response = await fetch(`/api/admin/courses/${encodeURIComponent(courseId)}/suspend`, {
@@ -794,13 +831,13 @@ registerActions({
         document.getElementById('applicationSearch').value = '';
         loadApplications();
     },
-    'approve-teacher': (el) => openTeacherModal(el.dataset.id, el.dataset.account, JSON.parse(el.dataset.course)),
-    'make-teacher': (el) => openTeacherModal(el.dataset.id, el.dataset.account, null),
+    'approve-teacher': (el) => openRequestReview(el.dataset.id, el.dataset.account, JSON.parse(el.dataset.course)),
+    'make-teacher': (el) => openTeacherModal({mode: 'make', userId: el.dataset.id, account: el.dataset.account}),
     'remove-teacher': (el) => removeTeacher(el.dataset.id, el.dataset.account),
     'close-teacher': () => closeTeacherModal(),
-    'decline-teacher': (el) => declineTeacher(el.dataset.id, el.dataset.account),
-    'approve-quota': (el) => approveQuota(el),
-    'reject-quota': (el) => rejectQuota(el),
+    'decline-teacher': (el) => openLegacyRequest(el.dataset.id, el.dataset.account),
+    'review-course': (el) => openCourseReview(el.dataset.id),
+    'reject-teacher-modal': () => rejectFromModal(),
     'suspend-course': (el) => suspendCourse(el.dataset.id, el.dataset.name),
     'course-invitations': (el) => toggleCourseInvitations(el.dataset.id),
     'delete-course': (el) => deleteCourse(el.dataset.id, el.dataset.name, el.dataset.active === 'true'),
