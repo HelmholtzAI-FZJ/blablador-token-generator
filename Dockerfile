@@ -38,7 +38,7 @@ COPY app/ ./app/
 
 RUN /usr/local/bin/python -c 'import pathlib, shutil, sysconfig; site = pathlib.Path(sysconfig.get_paths()["purelib"]); targets = list(site.glob("pip*")) + [pathlib.Path(sysconfig.get_paths()["stdlib"]) / "ensurepip"] + list(pathlib.Path("/usr/local/bin").glob("pip*")); [(shutil.rmtree(p) if p.is_dir() else p.unlink()) for p in targets if p.exists()]' \
     && apt-get update \
-    && apt-get install --no-install-recommends -y --only-upgrade liblzma5 \
+    && apt-get install --no-install-recommends -y --only-upgrade liblzma5 libc6 libc-bin \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --no-create-home app \
     && mkdir -p /app/data \
