@@ -84,3 +84,74 @@ async function copyText(text, button) {
         setTimeout(() => { button.innerHTML = label; }, 2000);
     }
 }
+
+// Dates are shown and entered as ISO 8601 (2026-12-13, 2026-12-13 14:05) on
+// every page, whatever the browser's language: the browser's locale is not
+// the system's date format, and day/month order is ambiguous.
+function pad2(number) {
+    return String(number).padStart(2, '0');
+}
+
+function asDate(value) {
+    if (!value) return null;
+    const date = value instanceof Date ? value : new Date(value);
+    return isNaN(date) ? null : date;
+}
+
+// The local day of a moment.
+function isoDate(value) {
+    const date = asDate(value);
+    return date ? `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}` : '';
+}
+
+function isoDateTime(value) {
+    const date = asDate(value);
+    return date ? `${isoDate(date)} ${pad2(date.getHours())}:${pad2(date.getMinutes())}` : '';
+}
+
+// The UTC day of a moment (course days are UTC days).
+function isoDateUtc(value) {
+    const date = asDate(value);
+    return date ? date.toISOString().slice(0, 10) : '';
+}
+
+// <input data-iso-date>: a text field holding YYYY-MM-DD, with a calendar
+// button that opens the browser's date picker and writes back ISO.
+function setupIsoDateInputs(root = document) {
+    root.querySelectorAll('input[data-iso-date]:not([data-iso-ready])').forEach(input => {
+        input.dataset.isoReady = 'true';
+        input.type = 'text';
+        input.placeholder = 'YYYY-MM-DD';
+        input.pattern = '\\d{4}-\\d{2}-\\d{2}';
+        input.inputMode = 'numeric';
+        input.autocomplete = 'off';
+        const picker = document.createElement('input');
+        picker.type = 'date';
+        picker.tabIndex = -1;
+        picker.setAttribute('aria-hidden', 'true');
+        picker.style.cssText = 'position:absolute; opacity:0; width:1px; height:1px; pointer-events:none;';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-small';
+        button.textContent = '📅';
+        button.title = 'Choose a date';
+        button.setAttribute('aria-label', 'Choose a date');
+        button.addEventListener('click', () => {
+            if (input.disabled) return;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(input.value)) picker.value = input.value;
+            try { picker.showPicker(); } catch { picker.focus(); }
+        });
+        picker.addEventListener('change', () => {
+            input.value = picker.value;
+            input.dispatchEvent(new Event('change', {bubbles: true}));
+        });
+        const wrapper = document.createElement('span');
+        wrapper.style.cssText = 'display:flex; gap:0.5rem; align-items:center; position:relative;';
+        input.replaceWith(wrapper);
+        input.style.flex = '1';
+        wrapper.append(input, button, picker);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => setupIsoDateInputs());
+if (document.readyState !== 'loading') setupIsoDateInputs();

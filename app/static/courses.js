@@ -1,11 +1,11 @@
 // Teacher's course management on the dashboard.
 
 function courseDate(utc) {
-    return utc ? new Date(utc).toLocaleDateString() : '';
+    return isoDateUtc(utc);
 }
 
 function courseDateTime(utc) {
-    return utc ? new Date(utc).toLocaleString() : 'Never';
+    return utc ? isoDateTime(utc) : 'Never';
 }
 
 function showCourseLink(url) {

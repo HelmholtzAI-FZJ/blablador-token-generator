@@ -290,11 +290,11 @@ curl {{ api_url }}/api/v1/user \
                 </div>
                 <div class="form-group">
                     <label for="requestCourseStarts">First day</label>
-                    <input type="date" id="requestCourseStarts" required>
+                    <input type="text" data-iso-date id="requestCourseStarts" required>
                 </div>
                 <div class="form-group">
                     <label for="requestCourseEnds">Last day (at most {{ courses.max_days }} days)</label>
-                    <input type="date" id="requestCourseEnds" required>
+                    <input type="text" data-iso-date id="requestCourseEnds" required>
                 </div>
                 <div class="form-group">
                     <label for="requestCourseSeats">Seats</label>
@@ -330,11 +330,11 @@ curl {{ api_url }}/api/v1/user \
                 </div>
                 <div class="form-group">
                     <label for="courseStarts">First day</label>
-                    <input type="date" id="courseStarts" required>
+                    <input type="text" data-iso-date id="courseStarts" required>
                 </div>
                 <div class="form-group">
                     <label for="courseEnds">Last day</label>
-                    <input type="date" id="courseEnds" required>
+                    <input type="text" data-iso-date id="courseEnds" required>
                 </div>
                 <div class="form-group">
                     <label for="courseSeats">Seats</label>

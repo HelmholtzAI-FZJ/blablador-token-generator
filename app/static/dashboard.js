@@ -4,17 +4,8 @@ const tokenPolicy = {
     maxExpirationDays: Number(document.querySelector('meta[name="token-max-expiration-days"]').content),
 };
 
-function toLocalDateTime(utcStr) {
-    if (!utcStr) return '';
-    const date = new Date(utcStr);
-    return date.toLocaleString();
-}
-
-function toLocalDate(utcStr) {
-    if (!utcStr) return '';
-    const date = new Date(utcStr);
-    return date.toLocaleDateString();
-}
+const toLocalDateTime = isoDateTime;
+const toLocalDate = isoDate;
 
 // Display the configured expiration in locale format.
 (function() {
@@ -30,7 +21,7 @@ function toLocalDate(utcStr) {
         const d = String(next.getDate()).padStart(2, '0');
         hiddenInput.value = y + '-' + m + '-' + d;
         // Display in locale format (use undefined to get browser's default locale)
-        displayInput.value = next.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+        displayInput.value = isoDate(next);
     }
     
     // Create a date picker element
@@ -106,7 +97,7 @@ function toLocalDate(utcStr) {
                 const m2 = String(selected.getMonth() + 1).padStart(2, '0');
                 const d2 = String(selected.getDate()).padStart(2, '0');
                 hiddenInput.value = y2 + '-' + m2 + '-' + d2;
-                displayInput.value = selected.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+                displayInput.value = isoDate(selected);
                 pickerContainer.style.display = 'none';
             };
         });
@@ -121,7 +112,7 @@ function toLocalDate(utcStr) {
         const now = new Date();
         const expires = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
         hiddenInput.value = expires.getFullYear() + '-' + String(expires.getMonth() + 1).padStart(2, '0') + '-' + String(expires.getDate()).padStart(2, '0');
-        displayInput.value = expires.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+        displayInput.value = isoDate(expires);
         prefill.hidden = false;
         history.replaceState(null, '', '/dashboard');
         prefill.scrollIntoView({block: 'center'});
@@ -161,14 +152,14 @@ document.querySelectorAll('.datetime').forEach(el => {
     const utc = el.dataset.utc;
     if (utc) {
         const date = new Date(utc);
-        if (!isNaN(date)) el.textContent = date.toLocaleString();
+        if (!isNaN(date)) el.textContent = isoDateTime(date);
     }
 });
 document.querySelectorAll('.datetime-date').forEach(el => {
     const utc = el.dataset.utc;
     if (utc) {
         const date = new Date(utc);
-        if (!isNaN(date)) el.textContent = date.toLocaleDateString();
+        if (!isNaN(date)) el.textContent = isoDate(date);
     }
 });
 
@@ -345,7 +336,7 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
         
         const now = new Date().toISOString();
         const expires = result.expires_at || '';
-        const expiresDisplay = expires ? new Date(expires).toLocaleDateString() : 'Never';
+        const expiresDisplay = expires ? isoDate(expires) : 'Never';
         
         const newRow = document.createElement('tr');
         newRow.dataset.tokenId = result.id;
@@ -376,7 +367,7 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
         // Convert datetime for new row
         const newDatetime = newRow.querySelector('.datetime');
         if (newDatetime) {
-            newDatetime.textContent = new Date(now).toLocaleString();
+            newDatetime.textContent = isoDateTime(now);
         }
     } else {
         alert(`Failed to create token: ${await errorMessage(response)}`);
@@ -757,7 +748,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const mStr = String(m + 1).padStart(2, '0');
                 const dStr = String(d).padStart(2, '0');
                 document.getElementById('renewExpiresAtRaw').value = yStr + '-' + mStr + '-' + dStr;
-                document.getElementById('renewExpiresDisplay').value = selected.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+                document.getElementById('renewExpiresDisplay').value = isoDate(selected);
                 window.showRenewCalendar(new Date(y, m, 1));
             };
         });
@@ -790,7 +781,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const m = String(defaultDate.getMonth() + 1).padStart(2, '0');
         const d = String(defaultDate.getDate()).padStart(2, '0');
         document.getElementById('renewExpiresAtRaw').value = y + '-' + m + '-' + d;
-        document.getElementById('renewExpiresDisplay').value = defaultDate.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+        document.getElementById('renewExpiresDisplay').value = isoDate(defaultDate);
 
         // Show calendar immediately
         window.showRenewCalendar(defaultDate);

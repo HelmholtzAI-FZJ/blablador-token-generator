@@ -269,3 +269,17 @@ def test_no_course_features_when_courses_are_off(client, admin, monkeypatch):
     assert 'id="teacherRequestForm"' not in user.get("/dashboard").text
     assert '<meta name="courses-enabled" content="false">' in admin.get("/admin/tokens").text
     assert admin.post(f"/api/admin/users/{user.user_id}/teacher", json=course_body()).status_code == 404
+
+
+def test_dates_are_iso_everywhere():
+    """Browsers format locale dates by their own language, not the system's:
+    every page shows and takes YYYY-MM-DD instead."""
+    from pathlib import Path
+    root = Path(__file__).parent.parent / "app"
+    for script in (root / "static").glob("*.js"):
+        text = script.read_text()
+        assert "toLocaleDateString" not in text, script.name
+        assert "toLocaleTimeString" not in text, script.name
+        assert ".toLocaleString()" not in text.replace("Number(value).toLocaleString()", ""), script.name
+    for template in (root / "templates").glob("*.html"):
+        assert 'type="date"' not in template.read_text(), template.name

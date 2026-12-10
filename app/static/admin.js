@@ -2,17 +2,8 @@ const COURSES_ENABLED = document.querySelector('meta[name="courses-enabled"]')?.
 
 let usersPage = 1;
 
-function toLocalDateTime(utcStr) {
-    if (!utcStr) return '';
-    const date = new Date(utcStr);
-    return date.toLocaleString();
-}
-
-function toLocalDate(utcStr) {
-    if (!utcStr) return '';
-    const date = new Date(utcStr);
-    return date.toLocaleDateString();
-}
+const toLocalDateTime = isoDateTime;
+const toLocalDate = isoDate;
 
 document.querySelectorAll('.datetime').forEach(el => {
     const utc = el.dataset.utc;
@@ -94,12 +85,12 @@ async function loadUsers(page = 1) {
                 <td>
                     ${user.roles.map(role => `<span class="badge ${role === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role)}</span>`).join('')}
                     ${user.teacher_requested_at && !user.can_teach
-                        ? `<span class="badge badge-pending" title="Requested ${escapeHtml(new Date(user.teacher_requested_at).toLocaleString())}">Teacher requested</span>${describeRequestedCourse(user.teacher_request_course)}`
+                        ? `<span class="badge badge-pending" title="Requested ${escapeHtml(isoDateTime(user.teacher_requested_at))}">Teacher requested</span>${describeRequestedCourse(user.teacher_request_course)}`
                         : ''}
-                    ${user.teacher_until ? `<div class="muted">Teacher until ${escapeHtml(new Date(user.teacher_until).toLocaleDateString())}</div>` : ''}
+                    ${user.teacher_until ? `<div class="muted">Teacher until ${escapeHtml(isoDate(user.teacher_until))}</div>` : ''}
                     ${user.roles.length === 0 && !user.teacher_requested_at ? '<span style="color:#999;">none</span>' : ''}
                 </td>
-                <td>${new Date(user.created_at).toLocaleString()}</td>
+                <td>${isoDateTime(user.created_at)}</td>
                 <td>
                     ${user.has_password
                         ? `<button class="btn btn-small" data-action="reset-password" data-id="${escapeHtml(user.id)}">Reset Password</button>`
@@ -516,7 +507,7 @@ function openCourseReview(courseId) {
 function describeRequestedCourse(course) {
     if (!course) return '';
     const last = new Date(new Date(course.ends_at).getTime() - 86400000).toISOString().slice(0, 10);
-    const limit = value => value == null ? 'no limit' : value.toLocaleString();
+    const limit = value => value == null ? 'no limit' : Number(value).toLocaleString();
     return `<div class="muted">"${escapeHtml(course.name)}", ${escapeHtml(course.starts_at.slice(0, 10))} to ${escapeHtml(last)},
         ${course.max_seats} seats; per student ${escapeHtml(limit(course.requested_student_limit))},
         per course ${escapeHtml(limit(course.requested_course_limit))}</div>`;
@@ -688,7 +679,7 @@ async function loadCourses(page = 1) {
             <tr>
                 <td>${escapeHtml(course.name)}</td>
                 <td>${course.teacher_email ? `${escapeHtml(course.teacher_name)} &lt;${escapeHtml(course.teacher_email)}&gt;` : '<span class="muted">deleted</span>'}</td>
-                <td>${toLocalDate(course.starts_at)} – ${toLocalDateTime(course.ends_at)}</td>
+                <td>${isoDateUtc(course.starts_at)} – ${isoDateUtc(new Date(new Date(course.ends_at) - 1))} (UTC)</td>
                 <td>${course.seats_claimed} / ${course.max_seats}</td>
                 <td>${adminQuotaText(course)}</td>
                 <td>${course.suspended_at ? `Closed: ${escapeHtml(course.suspended_reason || '')}` : (course.active ? 'Active' : 'Ended')}</td>
