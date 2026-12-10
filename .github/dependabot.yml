@@ -29,6 +29,15 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # A datastore major version cannot be swapped by changing the image:
+      # PostgreSQL cannot open an older major's data directory, and Redis
+      # persistence formats are not guaranteed across majors. Both need a
+      # dump/restore or an upgrade drill in a maintenance window.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "redis"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
