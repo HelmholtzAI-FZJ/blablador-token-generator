@@ -22,7 +22,7 @@ The final application has **164 package entries across 71 distinct IDs**: 44 HIG
 
 ## HIGH workload assessments
 
-Exact ID/package/version assessments are in [container-risk-exceptions.json](container-risk-exceptions.json), expiring **2026-12-11** (renewed 2026-11-11 for `python:3.12-slim@sha256:5e2bdb1b…`; package versions unchanged, plus five new entries below). These assess the inspected non-root/read-only/capability-free/no-privilege-escalation service, not the packages in every possible use. A new version, expired assessment, new HIGH/CRITICAL or changed reachable feature requires review. The application does not invoke mount/nsenter/ACL/terminfo tools or Perl archives. `systemd-homed` and Perl `Archive::Tar` were absent on image inspection.
+Exact ID/package/version assessments are in [container-risk-exceptions.json](container-risk-exceptions.json), expiring **2027-01-10** (renewed 2026-12-10 for the same `python:3.12-slim@sha256:5e2bdb1b…` base; the CI scan confirms the assessed package versions are unchanged). These assess the inspected non-root/read-only/capability-free/no-privilege-escalation service, not the packages in every possible use. A new version, expired assessment, new HIGH/CRITICAL or changed reachable feature requires review. The application does not invoke mount/nsenter/ACL/terminfo tools or Perl archives. `systemd-homed` and Perl `Archive::Tar` were absent on image inspection.
 
 | CVE | Source feature / precondition | Workload reasoning | Vendor record |
 | --- | --- | --- | --- |
