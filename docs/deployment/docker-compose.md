@@ -100,6 +100,29 @@ docker compose exec app python -m app.manage create-local-admin \
     --email admin@example.org --name "Administrator"
 ```
 
+## Scheduled jobs
+
+The chart runs two daily CronJobs; with Compose, run the same commands from
+cron on the host that runs the stack:
+
+- `course-maintenance` deletes the tokens of courses that ended
+  `courses.retention_days` ago, and ends teacher roles once their course ended
+  `courses.teacher_role_grace_days` ago, mailing the teacher. Without it,
+  teacher roles never end.
+- `notify-expiring-tokens` mails expiry warnings (needs `smtp.enabled` and
+  `notifications.expiry_reminders`).
+
+```bash
+# /etc/cron.d/blablador-tokens
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+30 3 * * * root cd /srv/tokens && docker compose --env-file /etc/tokens/tokens.env exec -T app python -m app.manage course-maintenance 2>&1 | logger -t blablador-tokens
+0 3 * * * root cd /srv/tokens && docker compose --env-file /etc/tokens/tokens.env exec -T app python -m app.manage notify-expiring-tokens 2>&1 | logger -t blablador-tokens
+```
+
+Both are safe to run again: a removed role or a sent warning is recorded and
+not repeated. The commands write their audit events to the container log.
+
 ## Backups
 
 Compose has no scheduler. Run the same dump the Helm chart uses from cron on

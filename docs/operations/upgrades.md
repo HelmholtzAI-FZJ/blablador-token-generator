@@ -7,6 +7,16 @@
    ([Backups](backups.md)).
 3. Check the new images' scan results.
 
+### Upgrading to time-limited teacher roles
+
+From this release every teacher role ends with its course. Schedule
+`course-maintenance` (the chart's `coursePurge` CronJob, or
+[cron with Compose](../deployment/docker-compose.md#scheduled-jobs)) before
+upgrading. On its first run, existing teachers get an end date two days
+after their latest course, or two days from then if they have none, and are
+mailed when it passes. Requests made before the upgrade name no course: deny
+them so the users can ask again with one.
+
 ## Rolling out
 
 With Helm, change the image digests and run `helm upgrade`

@@ -1,5 +1,5 @@
 document.querySelectorAll('.datetime-date').forEach(el => {
-    if (el.dataset.utc) el.textContent = new Date(el.dataset.utc).toLocaleDateString();
+    if (el.dataset.utc) el.textContent = isoDateUtc(el.dataset.utc);
 });
 
 registerActions({

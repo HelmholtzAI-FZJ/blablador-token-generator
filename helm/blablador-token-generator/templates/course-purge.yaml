@@ -46,7 +46,7 @@ spec:
             - name: course-purge
               image: {{ include "blablador-token-generator.image" .Values.image | quote }}
               imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
-              command: ["python", "-m", "app.manage", "purge-course-tokens"]
+              command: ["python", "-m", "app.manage", "course-maintenance"]
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

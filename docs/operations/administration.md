@@ -72,7 +72,10 @@ owner.
 
 | Action | Effect |
 | --- | --- |
-| **Edit Roles** | Choose every role the account holds, built-in (`admin`, `teacher`) and defined. Sessions end if administrator rights change; active courses close if teaching is removed. |
+| **Edit Roles** | Choose every role the account holds, built-in (`admin`, `teacher`) and defined. Sessions end if administrator rights change; active courses close if teaching is removed. `teacher` can be removed here but not added: use **Make Teacher**. |
+| **Make Teacher** | Describe a course (name, dates, seats, quota and rateK); it is created for the account, already approved, and the account is a teacher until `courses.teacher_role_grace_days` (2) days after the course ends. The teacher and all administrators are mailed. |
+| **Remove Teacher** | Removes the teacher role at once; the teacher's running courses close and their tokens are revoked. |
+| **Review request** | Shown for a **Teacher requested** account (and in the Courses tab for its course). Opens the requested course; change the quota if needed and **Approve**: the account is a teacher until 2 days after the course ends, the course is approved, and the requester is mailed. Or **Deny**, with an optional reason that is mailed to the requester; the course is closed. |
 | **Make Admin** / **Remove Admin** | Changes the built-in `admin` role; the account's sessions end. |
 | **Reset Password** | Local accounts only; sessions end. |
 | **Revoke All Credentials** | Revokes every token of the account and ends its sessions. The person can sign in again and create new tokens. |
@@ -116,3 +119,28 @@ their sessions end when administrator rights change, and their active courses
 close when they no longer may teach. A change that would leave no
 administrator who can sign in is refused. Administrators reached through a
 role also receive administrator mail. Course users cannot hold roles.
+
+## Courses tab
+
+Every course, newest last day first. **Review quota** (a pending course) and
+**Change quota** (an approved one) open the same dialog as **Review request**:
+set the tokens per student, per course and rateK, then approve; a pending
+quota can also be rejected, with a reason the teacher sees. A course waiting
+for its teacher-role request shows **Review request**, which approves or
+denies the request itself.
+
+## Teacher roles end with their course
+
+Every teacher role is given for one course, by approving a request or with
+**Make Teacher**, and ends `courses.teacher_role_grace_days` (2) days after
+that course's last day. The daily `python -m app.manage course-maintenance`
+job removes ended roles and mails the teachers; it must be scheduled (the
+chart's `coursePurge` CronJob, or cron with
+[Compose](../deployment/docker-compose.md#scheduled-jobs)). While the role
+lasts, the teacher may create further courses ending by that day. The Users
+tab shows **Teacher until** for each teacher. Teachers from before this
+release get an end on the job's first run: two days after their latest
+course, or two days from then if they have none.
+
+A defined role that grants teaching does not end; give it only to people who
+teach permanently.

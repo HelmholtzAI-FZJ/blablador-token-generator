@@ -76,6 +76,11 @@ async def can_teach(db: AsyncSession, user: User) -> bool:
     return await _granted_by_role(db, user.id, Role.grants_teaching)
 
 
+async def teaches_through_role(db: AsyncSession, user_id: str) -> bool:
+    """Whether a defined role lets the user teach, whatever the built-in flag."""
+    return await _granted_by_role(db, user_id, Role.grants_teaching)
+
+
 async def role_names(db: AsyncSession, user: User) -> list[str]:
     """Every role the user holds: built-in ones first, then defined ones by name."""
     result = await db.execute(

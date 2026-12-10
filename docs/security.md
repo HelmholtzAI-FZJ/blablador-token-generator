@@ -29,8 +29,10 @@ stored only as HMAC-SHA256 under a key that is not in the database. Every new,
 renewed or rotated token expires (at most 365 days by default), and each
 account holds a bounded number of tokens.
 
-**Courses.** Only accounts an administrator marked as teachers create courses,
-one running course each by default, after accepting versioned terms. A course
+**Courses.** Only teachers create courses. An administrator gives the teacher
+role for one course (by approving a request or with Make Teacher), and it ends
+two days after that course, so teaching rights do not accumulate. Teachers run
+one course at a time each by default, after accepting versioned terms. A course
 lasts at most 21 days and has at most 60 seats by default. Students must sign
 in; each gets one course token (`<prefix>-course-<hex>`) that validation refuses
 before the course starts, after it ends and once it is closed, that cannot be

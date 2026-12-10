@@ -15,6 +15,8 @@ app:
   token_hash_key: ""
   debug: false
   api_url: "https://tokens.example.com"
+  # Linked as "Documentation" from every page; "" hides the link.
+  docs_url: "https://helmholtzai-fzj.github.io/blablador-token-generator/"
   # Secure, __Host- prefixed cookies (default true). Set to false only for
   # local development over plain http, where browsers drop Secure cookies.
   secure_cookies: true
@@ -150,6 +152,10 @@ courses:
   require_quota_approval: true
   # Users may ask for the teacher role on their dashboard.
   allow_teacher_requests: true
+  # A teacher role granted from a request (which names its course) ends this
+  # many days after the course ends; the daily course-maintenance job removes
+  # it and mails the teacher. "Make Teacher" also gives the role for a course.
+  teacher_role_grace_days: 2
   # Mail (needs smtp.enabled) admins about role requests, new courses and quota
   # requests, and the requester when the role is granted or a quota decided.
   notify_by_mail: true

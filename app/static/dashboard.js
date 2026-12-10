@@ -4,17 +4,8 @@ const tokenPolicy = {
     maxExpirationDays: Number(document.querySelector('meta[name="token-max-expiration-days"]').content),
 };
 
-function toLocalDateTime(utcStr) {
-    if (!utcStr) return '';
-    const date = new Date(utcStr);
-    return date.toLocaleString();
-}
-
-function toLocalDate(utcStr) {
-    if (!utcStr) return '';
-    const date = new Date(utcStr);
-    return date.toLocaleDateString();
-}
+const toLocalDateTime = isoDateTime;
+const toLocalDate = isoDate;
 
 // Display the configured expiration in locale format.
 (function() {
@@ -30,7 +21,7 @@ function toLocalDate(utcStr) {
         const d = String(next.getDate()).padStart(2, '0');
         hiddenInput.value = y + '-' + m + '-' + d;
         // Display in locale format (use undefined to get browser's default locale)
-        displayInput.value = next.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+        displayInput.value = isoDate(next);
     }
     
     // Create a date picker element
@@ -106,7 +97,7 @@ function toLocalDate(utcStr) {
                 const m2 = String(selected.getMonth() + 1).padStart(2, '0');
                 const d2 = String(selected.getDate()).padStart(2, '0');
                 hiddenInput.value = y2 + '-' + m2 + '-' + d2;
-                displayInput.value = selected.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+                displayInput.value = isoDate(selected);
                 pickerContainer.style.display = 'none';
             };
         });
@@ -121,7 +112,7 @@ function toLocalDate(utcStr) {
         const now = new Date();
         const expires = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
         hiddenInput.value = expires.getFullYear() + '-' + String(expires.getMonth() + 1).padStart(2, '0') + '-' + String(expires.getDate()).padStart(2, '0');
-        displayInput.value = expires.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+        displayInput.value = isoDate(expires);
         prefill.hidden = false;
         history.replaceState(null, '', '/dashboard');
         prefill.scrollIntoView({block: 'center'});
@@ -161,14 +152,14 @@ document.querySelectorAll('.datetime').forEach(el => {
     const utc = el.dataset.utc;
     if (utc) {
         const date = new Date(utc);
-        if (!isNaN(date)) el.textContent = date.toLocaleString();
+        if (!isNaN(date)) el.textContent = isoDateTime(date);
     }
 });
 document.querySelectorAll('.datetime-date').forEach(el => {
     const utc = el.dataset.utc;
     if (utc) {
         const date = new Date(utc);
-        if (!isNaN(date)) el.textContent = date.toLocaleDateString();
+        if (!isNaN(date)) el.textContent = isoDate(date);
     }
 });
 
@@ -345,7 +336,7 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
         
         const now = new Date().toISOString();
         const expires = result.expires_at || '';
-        const expiresDisplay = expires ? new Date(expires).toLocaleDateString() : 'Never';
+        const expiresDisplay = expires ? isoDate(expires) : 'Never';
         
         const newRow = document.createElement('tr');
         newRow.dataset.tokenId = result.id;
@@ -376,7 +367,7 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
         // Convert datetime for new row
         const newDatetime = newRow.querySelector('.datetime');
         if (newDatetime) {
-            newDatetime.textContent = new Date(now).toLocaleString();
+            newDatetime.textContent = isoDateTime(now);
         }
     } else {
         alert(`Failed to create token: ${await errorMessage(response)}`);
@@ -757,7 +748,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const mStr = String(m + 1).padStart(2, '0');
                 const dStr = String(d).padStart(2, '0');
                 document.getElementById('renewExpiresAtRaw').value = yStr + '-' + mStr + '-' + dStr;
-                document.getElementById('renewExpiresDisplay').value = selected.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+                document.getElementById('renewExpiresDisplay').value = isoDate(selected);
                 window.showRenewCalendar(new Date(y, m, 1));
             };
         });
@@ -790,7 +781,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const m = String(defaultDate.getMonth() + 1).padStart(2, '0');
         const d = String(defaultDate.getDate()).padStart(2, '0');
         document.getElementById('renewExpiresAtRaw').value = y + '-' + m + '-' + d;
-        document.getElementById('renewExpiresDisplay').value = defaultDate.toLocaleDateString(undefined, {day: '2-digit', month: '2-digit', year: 'numeric'});
+        document.getElementById('renewExpiresDisplay').value = isoDate(defaultDate);
 
         // Show calendar immediately
         window.showRenewCalendar(defaultDate);
@@ -873,26 +864,55 @@ function showTab(name) {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === `${name}-tab`));
 }
 
-async function requestTeacherRole(button) {
-    if (!confirm('Ask the administrators for the teacher role?')) return;
+function optionalNumber(id) {
+    const value = document.getElementById(id).value;
+    return value === '' ? null : Number(value);
+}
+
+async function requestTeacherRole(form) {
+    const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
-    const response = await fetch('/courses/teacher-request', {method: 'POST', headers: csrfHeaders()});
+    const response = await fetch('/courses/teacher-request', {
+        method: 'POST',
+        headers: csrfHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({
+            name: document.getElementById('requestCourseName').value,
+            starts_on: document.getElementById('requestCourseStarts').value,
+            ends_on: document.getElementById('requestCourseEnds').value,
+            max_seats: Number(document.getElementById('requestCourseSeats').value),
+            accept_terms: document.getElementById('requestCourseTerms').checked,
+            student_limit: optionalNumber('requestStudentLimit'),
+            course_limit: optionalNumber('requestCourseLimit'),
+        }),
+    });
+    button.disabled = false;
     if (!response.ok) {
-        button.disabled = false;
         alert(`Request failed: ${await errorMessage(response)}`);
         return;
     }
     const result = await response.json();
     const status = document.getElementById('teacherRequestStatus');
     status.querySelector('[data-utc-date]').textContent = toLocalDate(result.teacher_requested_at);
+    if (result.course) {
+        const last = new Date(new Date(result.course.ends_at).getTime() - 86400000);
+        document.getElementById('teacherRequestCourse').textContent =
+            ` for "${result.course.name}" (${result.course.starts_at.slice(0, 10)} to ${last.toISOString().slice(0, 10)})`;
+    }
     status.hidden = false;
-    button.hidden = true;
+    form.hidden = true;
+}
+
+const teacherRequestForm = document.getElementById('teacherRequestForm');
+if (teacherRequestForm) {
+    teacherRequestForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        requestTeacherRole(event.target);
+    });
 }
 
 document.querySelectorAll('[data-utc-date]').forEach(el => { el.textContent = toLocalDate(el.dataset.utcDate); });
 
 registerActions({
-    'request-teacher-role': (el) => requestTeacherRole(el),
     'switch-tab': (el) => {
         showTab(el.dataset.tab);
         history.replaceState(null, '', `#${el.dataset.tab}`);

@@ -72,6 +72,7 @@ counters, plain HTTP) for local work. Never use it for a shared deployment.
 | `token_hash_key` | — (required) | Keys the HMAC-SHA256 of stored API tokens and of deleted-account records. **Never change it** without a migration plan: every token stops working. |
 | `debug` | `false` | Exposes interactive API docs at `/docs`. Development only. |
 | `api_url` | `https://localhost:8080` | Public base URL, shown in the dashboard's usage example. |
+| `docs_url` | `https://helmholtzai-fzj.github.io/blablador-token-generator/` | Linked as "Documentation" from every page (opens in a new tab). `""` hides the link. Must be `https://`. |
 | `secure_cookies` | `true` | `Secure` cookies with the `__Host-` prefix. Disable only for plain HTTP on localhost. |
 | `jwt_expiration_hours` | `24` | Session lifetime, 1–24. |
 | `admin_jwt_expiration_hours` | `1` | Session lifetime for administrators, 1–24, at most `jwt_expiration_hours`. |
@@ -258,7 +259,7 @@ end of the last day. See the [user guide](user-guide.md#courses).
 | `max_active_per_teacher` | `1` | Courses a teacher may run (scheduled or running, not closed) at once. |
 | `max_days_ahead` | `180` | How far ahead a course may start. |
 | `join_code_bytes` | `24` | Random bytes in a join link's code. |
-| `retention_days` | `30` | Days after a course ends before `purge-course-tokens` deletes its tokens. Courses and seats are kept as a record. |
+| `retention_days` | `30` | Days after a course ends before `course-maintenance` deletes its tokens. Courses and seats are kept as a record. |
 | `invitation_subject` | `Blablador access for the course {course}` | Default subject of mailed invitations; teachers may edit it. `{course}` becomes the course name, and a subject without the name gets `[course name]` in front, so every invitation names its course. |
 | `invitation_body` | (built-in text) | Default message of mailed invitations; teachers may edit it. The personal link, the course dates and a footer naming the teacher are always appended, and replies go to the teacher. |
 | `invitation_footer` | (built-in text) | Appended to every invitation after the teacher's text; teachers cannot change it. Placeholders: `{course}`, `{start}` and `{end}` (first and last day), `{link}`, `{app_name}`, `{teacher_name}`, `{teacher_email}`. Must contain `{link}`; other placeholders are refused. |
@@ -266,7 +267,8 @@ end of the last day. See the [user guide](user-guide.md#courses).
 | `admin_can_view_invitation_links` | `false` | For testing: keep each unused invitation's link so administrators can open it (admin Courses tab, Invitations). Otherwise links are stored only as hashes. Keep off in production. |
 | `max_invitation_sends` | `3` | How often one invitation may be sent (resends and reissues included). `0` means no limit, for testing; `rate_limits.course_invite` still limits how fast a teacher sends. |
 | `require_quota_approval` | `true` | Students get tokens (join link or invitation) only after an administrator approved the course's quota. Teachers request a limit per student and per course; administrators approve it as requested or changed, or reject it with a note. When false, the request applies at once. Courses created before quotas count as approved, without limits. |
-| `allow_teacher_requests` | `true` | Signed-in users without the teacher role see "Request teacher role" on their dashboard. The request is listed in the admin Users tab, where "Make Teacher" grants it and "Decline" removes it. |
+| `allow_teacher_requests` | `true` | Signed-in users without the teacher role see "Request teacher role" on their dashboard and describe the course they want to run. The request is listed in the admin Users tab, where "Approve" grants the role until the course ends and approves the course, and "Deny" closes it; the requester is mailed either way. |
+| `teacher_role_grace_days` | `2` | Days after its course ends before a teacher role is removed by `course-maintenance` (daily), which mails the teacher. Every teacher role is for a course, from an approved request or "Make Teacher"; teachers from before this have their role end set from their latest course (or this many days from the first run). |
 | `notify_by_mail` | `true` | With `smtp.enabled`, mail the administrators (admin accounts and `admin.admin_emails`) about teacher-role requests, new courses and quota requests, and mail the user when the teacher role is granted or the course quota is approved or rejected (with the note). |
 | `max_student_limit` | `10000000` | Largest token limit per student a teacher may request or an administrator grant. |
 | `max_course_limit` | `1000000000` | Largest token limit per course. |
@@ -283,7 +285,21 @@ Course tokens do not count towards `tokens.max_tokens_per_user`, cannot be
 renewed or rotated. Closing a course (by its
 teacher, an administrator, removing the teacher role or deleting the teacher's
 account) revokes all its tokens and disables its link. The chart's
-`coursePurge` CronJob runs `python -m app.manage purge-course-tokens` daily.
+`coursePurge` CronJob runs `python -m app.manage course-maintenance` daily: it
+deletes those tokens and ends teacher roles once their course ended
+`teacher_role_grace_days` ago. Enable it whenever there are teachers, or their
+roles do not end (with Compose, see
+[scheduled jobs](deployment/docker-compose.md#scheduled-jobs)).
+
+Every teacher role is for a course. A teacher-role request names the course to
+run (name, dates, seats and quota). Approving it grants the role until
+`teacher_role_grace_days` after the course ends and approves the course, with
+the requested quota or limits the administrator changes; denying it closes the
+course. "Make Teacher" likewise needs a course, which the administrator
+describes; the teacher role cannot be added through Edit Roles. The teacher
+then creates the join link or invites students from the dashboard. While the
+role lasts, further courses must end by that course's last day. The teacher is
+mailed each decision and when the role ends.
 
 ## `blablador`
 

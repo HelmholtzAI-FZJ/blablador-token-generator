@@ -6,6 +6,7 @@
     python -m app.manage grant-admin --user-id <user id>
     python -m app.manage notify-expiring-tokens [--dry-run]
     python -m app.manage purge-course-tokens
+    python -m app.manage course-maintenance
 
 create-local-admin reads the password from the terminal, or from standard
 input with --password-stdin. Both commands write an audit event; inside the
@@ -17,7 +18,11 @@ configured `notifications.warning_days` threshold; the chart runs it daily as
 a CronJob. It needs `smtp.enabled` and `notifications.expiry_reminders`.
 
 purge-course-tokens deletes the tokens of courses that ended more than
-`courses.retention_days` ago; the chart runs it daily as a CronJob.
+`courses.retention_days` ago.
+
+course-maintenance does that, and also removes teacher roles granted from a
+request once their course ended `courses.teacher_role_grace_days` ago, mailing
+the teacher; the chart runs it daily as a CronJob.
 """
 import argparse
 import asyncio
@@ -37,9 +42,11 @@ from app.api.admin import CreateUserRequest
 from app.auth import hash_password_async, invalidate_sessions, validate_password_strength
 from app.config import get_config
 from app.courses import purge_ended_courses
+from app.mailer import drain_mail
 from app.logging_config import APP_LOGGER, configure_logging
 from app.models import User
 from app.notifications import NotificationError, send_expiry_reminders
+from app.teacher_expiry import expire_teacher_roles
 from app.tombstones import is_user_deleted, lift_deletions_for_email
 from app.validation import has_unsafe_characters
 
@@ -160,6 +167,12 @@ async def run(args: argparse.Namespace) -> str:
             async with database.async_session_maker() as db:
                 count = await purge_ended_courses(db)
             return f"Deleted {count} tokens of ended courses"
+        if args.command == "course-maintenance":
+            async with database.async_session_maker() as db:
+                count = await purge_ended_courses(db)
+                expired = await expire_teacher_roles(db)
+            await drain_mail()
+            return f"Deleted {count} tokens of ended courses; ended {expired} teacher roles"
         user_id = await grant_admin(user_id=args.user_id, subject=args.subject)
         return f"Account {user_id} is an administrator"
     finally:
@@ -191,6 +204,8 @@ def main() -> None:
                         help="report what would be sent, without sending or recording")
     commands.add_parser("purge-course-tokens",
                         help="delete the tokens of courses that ended more than courses.retention_days ago")
+    commands.add_parser("course-maintenance",
+                        help="purge-course-tokens, and end teacher roles whose course has ended")
     args = parser.parse_args()
     configure_logging(get_config().app.log_level)
     copy_events_to_container_log()

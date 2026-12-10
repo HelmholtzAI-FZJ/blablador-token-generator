@@ -81,6 +81,11 @@
             "api_url": {
               "type": "string"
             },
+            "docs_url": {
+              "type": "string",
+              "maxLength": 500,
+              "pattern": "^$|^https://[^\\s\"'<>`$]+$"
+            },
             "secure_cookies": {
               "type": "boolean"
             },
@@ -503,6 +508,11 @@
             },
             "allow_teacher_requests": {
               "type": "boolean"
+            },
+            "teacher_role_grace_days": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 365
             },
             "notify_by_mail": {
               "type": "boolean"

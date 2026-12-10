@@ -293,6 +293,8 @@ async def set_user_roles(
     before = await access_of(db, user)
     if before.admin and BUILTIN_ADMIN not in wanted and not any(role.grants_admin for role in defined):
         await refuse_removing_last_admin(db, [user.id])
+    if BUILTIN_TEACHER in wanted and not user.is_teacher:
+        raise HTTPException(status_code=400, detail="A teacher role is given for a course: use Make Teacher")
     user.is_admin = BUILTIN_ADMIN in wanted
     user.is_teacher = BUILTIN_TEACHER in wanted
     await db.execute(delete(user_roles).where(user_roles.c.user_id == user.id))

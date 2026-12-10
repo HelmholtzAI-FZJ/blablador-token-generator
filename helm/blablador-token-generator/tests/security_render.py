@@ -137,7 +137,7 @@ def test_chart() -> None:
     )
     purge_pod = purge_job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     purge_container = purge_pod["containers"][0]
-    assert purge_container["command"] == ["python", "-m", "app.manage", "purge-course-tokens"]
+    assert purge_container["command"] == ["python", "-m", "app.manage", "course-maintenance"]
     assert purge_container["securityContext"]["readOnlyRootFilesystem"] is True
     assert purge_pod["readinessGates"], "purge pod would receive user traffic"
     assert "SMTP_PASSWORD" not in [entry["name"] for entry in purge_container["env"]]

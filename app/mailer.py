@@ -59,3 +59,9 @@ def run_later(coroutine) -> None:
     task = asyncio.get_running_loop().create_task(coroutine)
     _pending.add(task)
     task.add_done_callback(_pending.discard)
+
+
+async def drain_mail() -> None:
+    """Wait for background sends, for commands that exit afterwards."""
+    while _pending:
+        await asyncio.gather(*list(_pending), return_exceptions=True)

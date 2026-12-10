@@ -103,7 +103,7 @@ def test_number_of_roles_is_limited(client, admin, monkeypatch):
 
 
 def test_roles_per_user_are_limited(client, admin, monkeypatch):
-    person = Session(client)
+    person = Session(client, teacher=True)
     first = create_role(admin, name=unique("first"))
     second = create_role(admin, name=unique("second"))
     monkeypatch.setattr(get_config().roles, "max_roles", 1)
@@ -117,13 +117,13 @@ def test_roles_per_user_are_limited(client, admin, monkeypatch):
     assert repeated.status_code == 200, repeated.text
     # The limit is on defined roles; the built-in ones are not counted.
     builtin = put(admin, f"/api/admin/users/{person.user_id}/roles",
-                  json={"roles": ["admin", "teacher", first["name"]]})
+                  json={"roles": ["admin", first["name"]]})
     assert builtin.status_code == 200, builtin.text
-    assert builtin.json()["roles"] == ["admin", "teacher", first["name"]]
+    assert builtin.json()["roles"] == ["admin", first["name"]]
 
 
 def test_assigning_roles_sets_flags_and_defined_roles(client, admin):
-    person = Session(client)
+    person = Session(client, teacher=True)
     name = unique("maintainer")
     create_role(admin, name=name)
     response = put(admin, f"/api/admin/users/{person.user_id}/roles", json={"roles": [name, "teacher"]})
@@ -136,6 +136,9 @@ def test_assigning_roles_sets_flags_and_defined_roles(client, admin):
     assert any(u["id"] == person.user_id and u["roles"] == ["teacher", name] for u in listed)
     cleared = put(admin, f"/api/admin/users/{person.user_id}/roles", json={"roles": []}).json()
     assert cleared["roles"] == [] and cleared["is_teacher"] is False
+    # The teacher role is given only with a course (Make Teacher).
+    again = put(admin, f"/api/admin/users/{person.user_id}/roles", json={"roles": ["teacher"]})
+    assert again.status_code == 400 and "Make Teacher" in again.json()["detail"]
 
 
 def test_unknown_roles_are_refused(client, admin):
@@ -318,7 +321,7 @@ async def test_role_endpoints_keep_the_last_administrator(test_db):
 
 
 def test_token_validation_reports_the_users_roles(client, admin):
-    person = Session(client)
+    person = Session(client, teacher=True)
     name = unique("operator")
     create_role(admin, name=name)
     put(admin, f"/api/admin/users/{person.user_id}/roles", json={"roles": [name, "teacher"]})
@@ -342,8 +345,7 @@ def test_token_validation_reports_the_users_roles(client, admin):
 
 
 def test_dashboard_shows_the_users_roles(client, admin):
-    person = Session(client)
-    assert 'aria-label="Your roles"' not in person.get("/dashboard").text
+    person = Session(client, teacher=True)
     name = unique("maintainer")
     create_role(admin, name=name)
     put(admin, f"/api/admin/users/{person.user_id}/roles", json={"roles": [name, "teacher"]})

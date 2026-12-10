@@ -86,8 +86,10 @@ expiryReminders:
     requests:
       cpu: 25m
       memory: 96Mi
-# Daily `purge-course-tokens` CronJob: deletes the tokens of courses that
-# ended more than config.courses.retention_days ago.
+# Daily `course-maintenance` CronJob: deletes the tokens of courses that
+# ended more than config.courses.retention_days ago, and ends teacher roles
+# granted from a request once their course ended
+# config.courses.teacher_role_grace_days ago (mailing the teacher).
 coursePurge:
   enabled: false
   schedule: '30 3 * * *'
@@ -181,6 +183,7 @@ config:
     token_hash_key: ''
     debug: false
     api_url: https://tokens.example.com
+    docs_url: https://helmholtzai-fzj.github.io/blablador-token-generator/
     secure_cookies: true
     environment: production
     jwt_expiration_hours: 24
@@ -282,6 +285,7 @@ config:
     admin_can_view_invitation_links: false
     require_quota_approval: true
     allow_teacher_requests: true
+    teacher_role_grace_days: 2
     notify_by_mail: true
     max_student_limit: 10000000
     max_course_limit: 1000000000

@@ -17,6 +17,7 @@ instead of producing an insecure deployment.
 | `NetworkPolicy` | The application accepts traffic only from the peers you list; PostgreSQL only from the application and the backup job, Redis only from the application. |
 | Backup `CronJob` | Optional nightly `pg_dump`; see [Backups](../operations/backups.md). |
 | Reminder `CronJob` | Optional daily expiry warnings (`expiryReminders.enabled`); needs `config.notifications.expiry_reminders` and `config.smtp`. |
+| Course `CronJob` | Daily `course-maintenance` (`coursePurge.enabled`): purges ended courses' tokens and ends teacher roles after their course. Enable it whenever courses are on. |
 
 Requirements: Kubernetes 1.25 or newer, an ingress controller, a CNI that
 enforces NetworkPolicy, and a storage class that honours `fsGroup` (the
