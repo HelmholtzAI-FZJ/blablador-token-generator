@@ -91,19 +91,19 @@ Secret without bumping it leaves the running pods on the old content.
 
 ## Promotion
 
-A release is one commit that moves the chart tag and all three image digests
-together:
+A release is one commit that moves the chart tag and the image digests that
+changed:
 
 ```yaml
 # apps/token-generator/values.yaml
 image:
-  digest: sha256:…           # application
+  digest: sha256:…           # application: new in every release
 postgresql:
   image:
-    digest: sha256:…         # hardened PostgreSQL
+    digest: sha256:…         # hardened PostgreSQL: only when it was rebuilt
 redis:
   image:
-    digest: sha256:…         # hardened Redis
+    digest: sha256:…         # hardened Redis: only when it was rebuilt
 
 # apps/token-generator/application.yml
 targetRevision: v1.7.0
@@ -114,10 +114,18 @@ tag or `latest`: the digest is what was scanned and attested.
 
 The release workflow opens this pull request by itself once the images and the
 GitHub release are published: it downloads the digest artifacts, checks out
-`blablador-k8s`, runs its `scripts/promote.sh <tag> <app> <postgresql> <redis>`
-and pushes the branch `promote/vX.Y.Z`. Re-running a release updates the same
-branch and pull request; once the promotion is merged, a re-run reports that
-the cluster already declares the tag and opens nothing.
+`blablador-k8s`, runs its `scripts/promote.sh token-generator <tag>
+image=<app> postgresql=<postgresql> redis=<redis>` and pushes the branch
+`promote/vX.Y.Z`. Re-running a release updates the same branch and pull
+request; once the promotion is merged, a re-run reports that the cluster
+already declares the tag and opens nothing.
+
+The application image is rebuilt for every release. The hardened PostgreSQL and
+Redis images are only rebuilt when their Dockerfile (or its base image) changed
+since the previous release, and the promotion passes `-` for them in that case,
+so their pinned digest — and their pods — stay as they are. A re-run can force
+a rebuild with `gh workflow run release.yml --ref main -f tag=vX.Y.Z -f
+rebuild_datastores=true`.
 
 The job needs `GITOPS_TOKEN` in the `release` environment: a fine-grained
 personal access token with contents and pull requests write on

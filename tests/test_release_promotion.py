@@ -23,10 +23,27 @@ def test_promotion_hands_the_published_digests_to_the_gitops_repository():
     text = WORKFLOW.read_text()
     for image in IMAGES:
         assert f"digest {image}" in text, f"{image} is not promoted"
-    assert './scripts/promote.sh "$TAG"' in text
+    assert './scripts/promote.sh token-generator "$TAG"' in text
+    for pin in ('"image=$app"', '"postgresql=$postgresql"', '"redis=$redis"'):
+        assert pin in text, f"{pin} is not passed to the promotion"
     assert "promote/$TAG" in text
     assert '--head "promote/$TAG"' in text
     assert "GITOPS_TOKEN is not set" in text, "a missing token must fail visibly"
+
+
+def test_only_a_datastore_that_changed_is_built():
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    scope_step = jobs["scope"]["steps"][-1]
+    assert "release_scope.py" in scope_step["run"]
+    assert "fromJSON(needs.scope.outputs.build)" in jobs["build"]["strategy"]["matrix"]
+    assert "fromJSON(needs.scope.outputs.publish)" in jobs["publish"]["strategy"]["matrix"]
+    assert "scope" in jobs["promote"]["needs"]
+
+
+def test_an_image_that_was_not_rebuilt_keeps_the_pinned_digest():
+    text = WORKFLOW.read_text()
+    assert 'if [ ! -s "$file" ]' in text, "a missing digest artifact must keep the pinned digest"
+    assert "unchanged, not rebuilt in" in text
 
 
 def test_release_refuses_to_build_without_the_release_credentials():

@@ -16,9 +16,16 @@ name: Release
 # -f tag=v1.5.0. The run uses the workflow from main but checks out the tag and
 # treats it as the release ref.
 #
+# The application image is built for every release. The hardened PostgreSQL and
+# Redis images are built only when their Dockerfile changed since the previous
+# release (a base-image bump arrives that way) or when a re-run asks for it:
+# rebuilding an unchanged datastore would pin a new digest for the same image,
+# and that digest change alone restarts the database on every application
+# deploy.
+#
 # After publishing, the promote job opens a pull request in the GitOps
-# repository that pins the chart tag and the three digests. Merging it is the
-# deployment; re-running a release updates the same pull request, or opens
+# repository that pins the chart tag and the digests that changed. Merging it is
+# the deployment; re-running a release updates the same pull request, or opens
 # nothing when the promotion is already on main.
 
 on:
@@ -30,6 +37,11 @@ on:
         description: "Existing v* tag to (re)release; defaults to the dispatched ref"
         required: false
         type: string
+      rebuild_datastores:
+        description: "Rebuild the PostgreSQL and Redis images even if their Dockerfile did not change"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -117,22 +129,43 @@ jobs:
           done
           exit "$status"
 
-  build:
+  scope:
+    # Decides which images this release has to build. The application image
+    # always is; a datastore only when its Dockerfile changed since the
+    # previous release, or when a re-run asks for a rebuild.
     needs: [verify, preflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+      unchanged: ${{ steps.plan.outputs.unchanged }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        name: Plan the builds
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          REBUILD_DATASTORES: ${{ inputs.rebuild_datastores }}
+        run: |
+          python3 helm/blablador-token-generator/tests/release_scope.py \
+            "$TAG" "${REBUILD_DATASTORES:-false}" "$GITHUB_OUTPUT"
+
+  build:
+    needs: [verify, preflight, scope]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
     strategy:
       fail-fast: true
-      matrix:
-        include:
-          - name: blablador-token-generator
-            dockerfile: Dockerfile
-          - name: blablador-token-generator-postgresql
-            dockerfile: helm/blablador-token-generator/files/Dockerfile.postgresql
-          - name: blablador-token-generator-redis
-            dockerfile: helm/blablador-token-generator/files/Dockerfile.redis
+      matrix: ${{ fromJSON(needs.scope.outputs.build) }}
     env:
       IMAGE_NAME: ${{ matrix.name }}
     steps:
@@ -209,7 +242,7 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [verify, build]
+    needs: [verify, scope, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
@@ -219,11 +252,7 @@ jobs:
       attestations: write
     strategy:
       fail-fast: false
-      matrix:
-        name:
-          - blablador-token-generator
-          - blablador-token-generator-postgresql
-          - blablador-token-generator-redis
+      matrix: ${{ fromJSON(needs.scope.outputs.publish) }}
     env:
       IMAGE_NAME: ${{ matrix.name }}
       VERSION: ${{ needs.verify.outputs.version }}
@@ -340,7 +369,7 @@ jobs:
           fi
 
   github-release:
-    needs: [verify, publish, chart]
+    needs: [verify, scope, publish, chart]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -360,6 +389,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.verify.outputs.version }}
           TAG: ${{ needs.verify.outputs.tag }}
+          UNCHANGED: ${{ needs.scope.outputs.unchanged }}
         run: |
           awk -v heading="## [$VERSION]" 'index($0, "## [") == 1 { keep = index($0, heading) == 1; next } keep' CHANGELOG.md > notes.md
           {
@@ -372,6 +402,10 @@ jobs:
               case "$file" in *.json) continue ;; esac
               echo "| \`$JSC_NAMESPACE/$(basename "$file"):$VERSION\` | \`$(cat "$file")\` |"
             done
+            if [ -n "$UNCHANGED" ]; then
+              echo
+              echo "$UNCHANGED did not change in this release: no rebuild, the digest already deployed stays pinned and nothing restarts."
+            fi
             echo
             echo "Helm chart: \`oci://$JSC_NAMESPACE/charts/blablador-token-generator\`."
             echo
@@ -391,7 +425,7 @@ jobs:
           fi
 
   promote:
-    needs: [verify, publish, github-release]
+    needs: [verify, scope, publish, github-release]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -425,9 +459,15 @@ jobs:
           GH_TOKEN: ${{ env.GITOPS_TOKEN }}
         run: |
           set -euo pipefail
+          # An image that this release did not rebuild has no artifact: `-`
+          # keeps the digest the cluster already pins, so the datastore is not
+          # restarted for an application deploy.
           digest() {
             file="$RUNNER_TEMP/digests/$1"
-            [ -s "$file" ] || { echo "::error::No digest artifact for $1"; exit 1; }
+            if [ ! -s "$file" ]; then
+              printf '%s' "-"
+              return 0
+            fi
             value=$(cat "$file")
             [ "${#value}" -eq 71 ] || { echo "::error::$1 is not a sha256 digest: $value"; exit 1; }
             printf '%s' "$value"
@@ -438,9 +478,10 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout --quiet -b "promote/$TAG"
+          git checkout --quiet -B "promote/$TAG"
           before=$(git rev-parse HEAD)
-          ./scripts/promote.sh "$TAG" "$app" "$postgresql" "$redis"
+          ./scripts/promote.sh token-generator "$TAG" \
+            "image=$app" "postgresql=$postgresql" "redis=$redis"
           if [ "$(git rev-parse HEAD)" = "$before" ]; then
             echo "The cluster already declares $TAG with these digests; no pull request needed."
             exit 0
@@ -469,16 +510,29 @@ jobs:
             exit 0
           fi
 
+          table="$RUNNER_TEMP/promotion-table.md"
+          {
+            echo "| Image | Digest |"
+            echo "| --- | --- |"
+            for entry in "blablador-token-generator:$app" \
+                         "blablador-token-generator-postgresql:$postgresql" \
+                         "blablador-token-generator-redis:$redis"; do
+              image=${entry%%:*}
+              value=${entry#*:}
+              if [ "$value" = "-" ]; then
+                echo "| \`$JSC_NAMESPACE/$image\` | unchanged, not rebuilt in \`$TAG\` |"
+              else
+                echo "| \`$JSC_NAMESPACE/$image:$VERSION\` | \`$value\` |"
+              fi
+            done
+          } > "$table"
+
           cat > "$RUNNER_TEMP/promotion.md" <<EOF
           Promotion of [\`$TAG\`](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG) to the production cluster.
 
-          | Image | Digest |
-          | --- | --- |
-          | \`$JSC_NAMESPACE/blablador-token-generator:$VERSION\` | \`$app\` |
-          | \`$JSC_NAMESPACE/blablador-token-generator-postgresql:$VERSION\` | \`$postgresql\` |
-          | \`$JSC_NAMESPACE/blablador-token-generator-redis:$VERSION\` | \`$redis\` |
+          $(cat "$table")
 
-          The commit moves the chart tag and all three digests together. Merging it is the deployment: Argo CD syncs \`main\` and rolls the pods. Review the digests against the release notes, then merge; revert the commit to roll back.
+          The commit moves the chart tag and the digests above together. Merging it is the deployment: Argo CD syncs \`main\` and rolls the pods. An image marked unchanged keeps the digest the cluster already pins, so its pods do not restart. Review the digests against the release notes, then merge; revert the commit to roll back.
           EOF
 
           url=$(gh pr create --repo "$GITOPS_REPOSITORY" --base main --head "promote/$TAG" \
