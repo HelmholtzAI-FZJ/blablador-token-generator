@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import invalidate_sessions
 from app.config import get_config
-from app.courses import TEACHER_ROLE_REMOVED, close_courses_of
+from app.courses import TEACHER_ROLE_REMOVED, approve_requested_course, close_courses_of, requested_course
 from app.models import Role, User, user_roles
 from app.roles import Access, access_from, admin_condition, is_administrator
 from app.tombstones import is_user_deleted
@@ -82,8 +82,15 @@ async def apply_access_change(db: AsyncSession, user: User, before: Access) -> t
     closed = []
     if before.teach and not after.teach:
         closed = await close_courses_of(db, user, TEACHER_ROLE_REMOVED)
-    if after.teach:
+    if after.teach and user.teacher_requested_at is not None:
+        # Granted some other way than approving the request: its course
+        # is approved too, and the role does not end with it.
+        course = await requested_course(db, user.id)
+        if course is not None:
+            approve_requested_course(course, None)
         user.teacher_requested_at = None
+    if not user.is_teacher:
+        user.teacher_until = None
     return after, closed
 
 

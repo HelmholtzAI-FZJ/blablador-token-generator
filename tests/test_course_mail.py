@@ -48,10 +48,10 @@ def sent(client, mailbox, subject_part: str) -> list[dict]:
 
 def test_teacher_request_mails_admins_once(client, admin, mailbox):
     user = Session(client)
-    first = user.post("/courses/teacher-request")
+    first = user.post("/courses/teacher-request", json=course_body())
     assert first.status_code == 200, first.text
     assert first.json()["teacher_requested_at"]
-    again = user.post("/courses/teacher-request")
+    again = user.post("/courses/teacher-request", json=course_body())
     assert again.json() == first.json()
     messages = sent(client, mailbox, "teacher role requested")
     assert len(messages) == 1
@@ -62,38 +62,39 @@ def test_teacher_request_mails_admins_once(client, admin, mailbox):
 
 def test_admin_list_shows_request_and_granting_mails_the_user(client, admin, mailbox):
     user = Session(client)
-    user.post("/courses/teacher-request")
+    user.post("/courses/teacher-request", json=course_body())
     listed = admin.get("/api/admin/users", params={"q": email_of(client, user)}).json()
     assert listed[0]["teacher_requested_at"]
-    granted = admin.patch(f"/api/admin/users/{user.user_id}", json={"is_teacher": True})
+    granted = admin.post(f"/api/admin/users/{user.user_id}/teacher-request/approve")
     assert granted.status_code == 200, granted.text
     assert granted.json()["is_teacher"] is True
     assert granted.json()["teacher_requested_at"] is None
-    messages = sent(client, mailbox, "you can now run courses")
+    messages = sent(client, mailbox, "teacher role approved")
     assert [m["to"] for m in messages] == [[email_of(client, user)]]
 
 
 def test_granting_without_request_also_mails(client, admin, mailbox):
     user = Session(client)
-    admin.patch(f"/api/admin/users/{user.user_id}", json={"is_teacher": True})
+    admin.post(f"/api/admin/users/{user.user_id}/teacher", json=course_body())
     assert len(sent(client, mailbox, "you can now run courses")) == 1
 
 
-def test_decline_clears_request_without_mail(client, admin, mailbox):
+def test_decline_clears_request_closes_course_and_mails(client, admin, mailbox):
     user = Session(client)
-    user.post("/courses/teacher-request")
+    user.post("/courses/teacher-request", json=course_body())
     declined = admin.patch(f"/api/admin/users/{user.user_id}", json={"teacher_requested": False})
     assert declined.status_code == 200, declined.text
     assert declined.json()["teacher_requested_at"] is None
     assert declined.json()["is_teacher"] is False
     assert sent(client, mailbox, "run courses") == []
-    assert user.post("/courses/teacher-request").status_code == 200
+    assert [m["to"] for m in sent(client, mailbox, "teacher role not approved")] == [[email_of(client, user)]]
+    assert user.post("/courses/teacher-request", json=course_body()).status_code == 200
 
 
 def test_teachers_and_disabled_requests_are_refused(client, monkeypatch):
-    assert Session(client, teacher=True).post("/courses/teacher-request").status_code == 409
+    assert Session(client, teacher=True).post("/courses/teacher-request", json=course_body()).status_code == 409
     monkeypatch.setattr(get_config().courses, "allow_teacher_requests", False)
-    assert Session(client).post("/courses/teacher-request").status_code == 404
+    assert Session(client).post("/courses/teacher-request", json=course_body()).status_code == 404
 
 
 def test_new_course_mails_admins_and_approval_mails_teacher(client, admin, mailbox):
@@ -125,8 +126,8 @@ def test_rejection_mails_note_and_rerequest_mails_admins(client, admin, mailbox)
 def test_notify_by_mail_off_sends_nothing(client, admin, mailbox, monkeypatch):
     monkeypatch.setattr(get_config().courses, "notify_by_mail", False)
     user = Session(client)
-    user.post("/courses/teacher-request")
-    admin.patch(f"/api/admin/users/{user.user_id}", json={"is_teacher": True})
+    user.post("/courses/teacher-request", json=course_body())
+    admin.post(f"/api/admin/users/{user.user_id}/teacher-request/approve")
     Session(client, teacher=True).post("/courses", json=course_body())
     drain(client)
     assert mailbox == []
@@ -137,6 +138,6 @@ def test_recipient_lookup_failure_never_fails_the_request(client, admin, mailbox
         raise RuntimeError("boom")
 
     monkeypatch.setattr("app.course_mail.admin_recipients", failing)
-    assert Session(client).post("/courses/teacher-request").status_code == 200
+    assert Session(client).post("/courses/teacher-request", json=course_body()).status_code == 200
     assert Session(client, teacher=True).post("/courses", json=course_body()).status_code == 200
     drain(client)

@@ -9,13 +9,13 @@ from sqlalchemy.orm import joinedload
 from pydantic import BaseModel, Field, StrictBool, field_validator
 from app.database import get_db
 from app.models import Course, CourseInvitation, CourseSeat, Token, User
-from app.roles import can_teach
+from app.roles import can_teach, teaches_through_role
 from app.auth import generate_token, get_current_user, hash_token
 from app.api.applications import email_address
 from app.api.tokens import TOKEN_READ_LIMIT, TOKEN_WRITE_LIMIT, lock_token_owner
 from app.config import get_config
 from app.courses import (
-    QUOTA_APPROVED, check_quota_limits, quota_approved, request_quota,
+    QUOTA_APPROVED, QUOTA_TEACHER_REQUEST, check_quota_limits, quota_approved, request_quota, requested_course,
     SUSPENDED_BY_TEACHER, active_course_count, close_course, course_user_for, delete_course, deliver_invitation, invitation_message,
     invitation_subject, invitation_text, invite_code_hash, is_active, is_join_code, join_code_hash,
     new_invite_code, new_join_code,
@@ -182,6 +182,14 @@ async def create_course(
         raise HTTPException(status_code=400, detail="Accept the course terms to create a course")
     starts_at, ends_at = course_window(body)
     settings = get_config().courses
+    if user.teacher_until is not None and not await teaches_through_role(db, user.id):
+        last_end = user.teacher_until - timedelta(days=settings.teacher_role_grace_days)
+        if ends_at > last_end:
+            last_day = (last_end - timedelta(days=1)).date().isoformat()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Your teacher role ends with your course; a course must end by {last_day}",
+            )
     if await active_course_count(db, user.id) >= settings.max_active_per_teacher:
         raise HTTPException(
             status_code=400,
@@ -205,8 +213,14 @@ async def create_course(
     return CourseWithLinkResponse(**CourseResponse.of(course).model_dump(), join_url=join_url(code))
 
 
+class TeacherRequestBody(CreateCourseRequest):
+    """The teacher role is asked for to run one course; the role lasts
+    while it does."""
+
+
 class TeacherRequestResponse(BaseModel):
     teacher_requested_at: str | None
+    course: CourseResponse | None = None
 
 
 @router.post("/teacher-request", response_model=TeacherRequestResponse,
@@ -214,6 +228,7 @@ class TeacherRequestResponse(BaseModel):
 @limiter.limit(TOKEN_WRITE_LIMIT, key_func=user_or_ip)
 async def request_teacher_role(
     request: Request,
+    body: TeacherRequestBody,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TeacherRequestResponse:
@@ -227,12 +242,29 @@ async def request_teacher_role(
     if user.is_course_user:
         raise HTTPException(status_code=403, detail="Sign in with your own account to request the teacher role")
     if user.teacher_requested_at is not None:
-        return TeacherRequestResponse(teacher_requested_at=isoformat_utc(user.teacher_requested_at))
-    user.teacher_requested_at = utcnow()
+        course = await requested_course(db, user.id)
+        return TeacherRequestResponse(teacher_requested_at=isoformat_utc(user.teacher_requested_at),
+                                      course=CourseResponse.of(course) if course else None)
+    if not body.accept_terms:
+        raise HTTPException(status_code=400, detail="Accept the course terms to request the teacher role")
+    starts_at, ends_at = course_window(body)
+    now = utcnow()
+    settings = get_config().courses
+    course = Course(
+        name=body.name, teacher_id=user.id, starts_at=starts_at, ends_at=ends_at,
+        max_seats=body.max_seats, seats_claimed=0, join_code_hash=None,
+        terms_version=settings.terms_version, terms_accepted_at=now,
+        quota_status=QUOTA_TEACHER_REQUEST, requested_student_limit=body.student_limit,
+        requested_course_limit=body.course_limit, quota_requested_at=now,
+    )
+    db.add(course)
+    user.teacher_requested_at = now
     await commit(db, "Failed to request the teacher role")
-    logger.info("user=%s action=request_teacher_role", user.id)
-    course_mail.teacher_role_requested(user)
-    return TeacherRequestResponse(teacher_requested_at=isoformat_utc(user.teacher_requested_at))
+    logger.info("user=%s action=request_teacher_role course_id=%s starts_at=%s ends_at=%s seats=%d",
+                user.id, course.id, isoformat_utc(starts_at), isoformat_utc(ends_at), body.max_seats)
+    course_mail.teacher_role_requested(user, course)
+    return TeacherRequestResponse(teacher_requested_at=isoformat_utc(user.teacher_requested_at),
+                                  course=CourseResponse.of(course))
 
 
 @router.get("", response_model=list[CourseResponse], dependencies=[Depends(require_courses_enabled)])

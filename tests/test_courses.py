@@ -561,23 +561,25 @@ def test_admin_grants_and_removes_teacher_role(client):
     admin = Session(client, admin=True)
     person = Session(client)
     assert person.post("/courses", json=course_body()).status_code == 403
-    granted = admin.patch(f"/api/admin/users/{person.user_id}", json={"is_teacher": True})
+    assert admin.patch(f"/api/admin/users/{person.user_id}", json={"is_teacher": True}).status_code == 400
+    granted = admin.post(f"/api/admin/users/{person.user_id}/teacher", json=course_body())
     assert granted.status_code == 200 and granted.json()["is_teacher"] is True
-    course = person.post("/courses", json=course_body())
-    assert course.status_code == 200
-    _, joined = join(client, course.json())
+    course = person.get("/courses").json()[0]
+    course["join_url"] = person.post(f"/courses/{course['id']}/join-link").json()["join_url"]
+    _, joined = join(client, course)
 
     removed = admin.patch(f"/api/admin/users/{person.user_id}", json={"is_teacher": False})
     assert removed.status_code == 200 and removed.json()["is_teacher"] is False
     assert validate(client, joined["token"]).status_code == 401
-    state = person.get(f"/courses/{course.json()['id']}").json()
-    assert state["suspended_reason"] == "teacher_role_removed"
+    state = client.portal.call(lambda: fetch(select(Course).where(Course.id == course["id"])))[0]
+    assert state.suspended_reason == "teacher_role_removed"
     assert person.post("/courses", json=course_body()).status_code == 403
 
 
 def test_non_admin_cannot_grant_teacher(client):
     person = Session(client)
     assert person.patch(f"/api/admin/users/{person.user_id}", json={"is_teacher": True}).status_code == 403
+    assert person.post(f"/api/admin/users/{person.user_id}/teacher", json=course_body()).status_code == 403
 
 
 def test_admin_lists_and_suspends_courses(client, teacher, course):

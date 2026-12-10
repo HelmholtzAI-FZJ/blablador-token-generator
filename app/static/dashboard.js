@@ -873,26 +873,55 @@ function showTab(name) {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === `${name}-tab`));
 }
 
-async function requestTeacherRole(button) {
-    if (!confirm('Ask the administrators for the teacher role?')) return;
+function optionalNumber(id) {
+    const value = document.getElementById(id).value;
+    return value === '' ? null : Number(value);
+}
+
+async function requestTeacherRole(form) {
+    const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
-    const response = await fetch('/courses/teacher-request', {method: 'POST', headers: csrfHeaders()});
+    const response = await fetch('/courses/teacher-request', {
+        method: 'POST',
+        headers: csrfHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({
+            name: document.getElementById('requestCourseName').value,
+            starts_on: document.getElementById('requestCourseStarts').value,
+            ends_on: document.getElementById('requestCourseEnds').value,
+            max_seats: Number(document.getElementById('requestCourseSeats').value),
+            accept_terms: document.getElementById('requestCourseTerms').checked,
+            student_limit: optionalNumber('requestStudentLimit'),
+            course_limit: optionalNumber('requestCourseLimit'),
+        }),
+    });
+    button.disabled = false;
     if (!response.ok) {
-        button.disabled = false;
         alert(`Request failed: ${await errorMessage(response)}`);
         return;
     }
     const result = await response.json();
     const status = document.getElementById('teacherRequestStatus');
     status.querySelector('[data-utc-date]').textContent = toLocalDate(result.teacher_requested_at);
+    if (result.course) {
+        const last = new Date(new Date(result.course.ends_at).getTime() - 86400000);
+        document.getElementById('teacherRequestCourse').textContent =
+            ` for "${result.course.name}" (${result.course.starts_at.slice(0, 10)} to ${last.toISOString().slice(0, 10)})`;
+    }
     status.hidden = false;
-    button.hidden = true;
+    form.hidden = true;
+}
+
+const teacherRequestForm = document.getElementById('teacherRequestForm');
+if (teacherRequestForm) {
+    teacherRequestForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        requestTeacherRole(event.target);
+    });
 }
 
 document.querySelectorAll('[data-utc-date]').forEach(el => { el.textContent = toLocalDate(el.dataset.utcDate); });
 
 registerActions({
-    'request-teacher-role': (el) => requestTeacherRole(el),
     'switch-tab': (el) => {
         showTab(el.dataset.tab);
         history.replaceState(null, '', `#${el.dataset.tab}`);

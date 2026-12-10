@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,8 +20,10 @@ from app.auth import (
 )
 from app import course_mail
 from app.api.applications import delete_application_and_tokens
+from app.api.courses import course_window
 from app.courses import (
-    QUOTA_PENDING, QUOTA_REJECTED, apply_quota, check_quota_limits, quota_approved,
+    QUOTA_PENDING, QUOTA_REJECTED, QUOTA_TEACHER_REQUEST, apply_quota,
+    check_quota_limits, deny_requested_course, quota_approved, requested_course, teacher_role_end,
     SUSPENDED_BY_ADMIN, TEACHER_DELETED, close_course, close_courses_of, delete_course,
     is_active,
 )
@@ -67,6 +70,29 @@ class AdminTokenResponse(BaseModel):
     revoked: bool = False
 
 
+class TeacherRequestCourse(BaseModel):
+    """The course a teacher-role request is for."""
+    id: str
+    name: str
+    starts_at: str
+    ends_at: str
+    max_seats: int
+    requested_student_limit: int | None = None
+    requested_course_limit: int | None = None
+    # When the role would end if approved now.
+    role_ends_at: str
+
+    @classmethod
+    def of(cls, course: Course) -> "TeacherRequestCourse":
+        return cls(
+            id=course.id, name=course.name, starts_at=isoformat_utc(course.starts_at),
+            ends_at=isoformat_utc(course.ends_at), max_seats=course.max_seats,
+            requested_student_limit=course.requested_student_limit,
+            requested_course_limit=course.requested_course_limit,
+            role_ends_at=isoformat_utc(teacher_role_end(course)),
+        )
+
+
 class UserResponse(BaseModel):
     id: str
     email: str
@@ -76,6 +102,9 @@ class UserResponse(BaseModel):
     # Created by using a mailed course invitation; cannot sign in.
     is_course_user: bool = False
     teacher_requested_at: str | None = None
+    teacher_request_course: TeacherRequestCourse | None = None
+    # When the teacher role granted from a request ends.
+    teacher_until: str | None = None
     created_at: str
     unity_id: str | None = None
     has_password: bool = False
@@ -86,9 +115,11 @@ class UserResponse(BaseModel):
     can_teach: bool = False
 
     @classmethod
-    def of(cls, user: User, defined: list[Role]) -> "UserResponse":
+    def of(cls, user: User, defined: list[Role], requested: Course | None = None) -> "UserResponse":
         access = access_from(user, defined)
         return cls(
+            teacher_until=isoformat_utc(user.teacher_until),
+            teacher_request_course=TeacherRequestCourse.of(requested) if requested else None,
             id=user.id, email=user.email, name=user.name, is_admin=user.is_admin,
             is_teacher=bool(user.is_teacher), is_course_user=bool(user.is_course_user),
             roles=roles_of(user, defined),
@@ -296,9 +327,23 @@ async def list_users(
     users = users[:page_size]
     logger.info("admin=%s action=list_users page=%d searched=%s", admin.id, page, bool(search))
 
+    requested = await requested_courses_of(db, [u.id for u in users if u.teacher_requested_at is not None])
     return [
-        UserResponse.of(u, u.roles) for u in users
+        UserResponse.of(u, u.roles, requested.get(u.id)) for u in users
     ]
+
+
+async def requested_courses_of(db: AsyncSession, user_ids: list[str]) -> dict[str, Course]:
+    """The open teacher-request course of each user."""
+    if not user_ids:
+        return {}
+    courses = (await db.execute(
+        select(Course).where(
+            Course.teacher_id.in_(user_ids), Course.quota_status == QUOTA_TEACHER_REQUEST,
+            Course.suspended_at.is_(None), Course.ends_at > utcnow(),
+        ).order_by(Course.created_at)
+    )).scalars().all()
+    return {course.teacher_id: course for course in courses}
 
 
 @router.post("/users", response_model=UserResponse)
@@ -396,10 +441,16 @@ async def update_user(
         await refuse_removing_last_admin(db, [user.id])
     if body.is_admin is not None:
         user.is_admin = body.is_admin
+    if body.is_teacher and not user.is_teacher:
+        raise HTTPException(status_code=400, detail="A teacher role is given for a course: use Make Teacher")
     if body.is_teacher is not None:
         user.is_teacher = body.is_teacher
     request_declined = body.teacher_requested is False and user.teacher_requested_at is not None
+    declined_course = None
     if request_declined:
+        declined_course = await requested_course(db, user.id)
+        if declined_course is not None:
+            await deny_requested_course(db, declined_course, admin.id, None)
         user.teacher_requested_at = None
     after, closed_courses = await apply_access_change(db, user, before)
     if body.password is not None and after.admin == before.admin:
@@ -426,8 +477,182 @@ async def update_user(
         body.password is not None,
         body.name is not None,
     )
-    if after.teach and not before.teach:
-        course_mail.teacher_role_granted(user)
+    if request_declined:
+        course_mail.teacher_request_denied(user, declined_course, None)
+    return UserResponse.of(user, await defined_roles_of(db, user.id))
+
+
+class DenyTeacherRequest(BaseModel):
+    # Mailed to the requester.
+    note: Annotated[str, Field(max_length=500), DisplayText] | None = None
+
+
+async def locked_requester(db: AsyncSession, user_id: str) -> User:
+    user = (await db.execute(
+        select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.teacher_requested_at is None:
+        raise HTTPException(status_code=409, detail="This user has no open teacher-role request")
+    return user
+
+
+class ApproveQuotaRequest(BaseModel):
+    """The limits to grant; a field left out takes the teacher's request
+    (limits) or courses.default_rate_k (rate_k)."""
+    student_limit: int | None = Field(None, ge=1)
+    course_limit: int | None = Field(None, ge=1)
+    rate_k: float | None = Field(None, gt=0, lt=1)
+
+
+def granted_limits(course: Course, body: ApproveQuotaRequest | None) -> tuple[int | None, int | None, float | None]:
+    """The limits an administrator grants: what they set, else what was asked for."""
+    fields = body.model_fields_set if body is not None else set()
+    student_limit = body.student_limit if "student_limit" in fields else course.requested_student_limit
+    course_limit = body.course_limit if "course_limit" in fields else course.requested_course_limit
+    rate_k = body.rate_k if "rate_k" in fields else None
+    problem = check_quota_limits(student_limit, course_limit)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    return student_limit, course_limit, rate_k
+
+
+async def make_course_teacher(db: AsyncSession, user: User, course: Course) -> None:
+    """Give the user the teacher role for this course: it ends
+    courses.teacher_role_grace_days after the course. The caller commits."""
+    before = await access_of(db, user)
+    user.is_teacher = True
+    await apply_access_change(db, user, before)
+    user.teacher_until = teacher_role_end(course)
+
+
+async def commit_or_fail(db: AsyncSession, user: User, failure: str) -> None:
+    try:
+        await db.commit()
+        await db.refresh(user)
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail=failure)
+
+
+@router.post("/users/{user_id}/teacher-request/approve", response_model=UserResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def approve_teacher_request(
+    request: Request,
+    user_id: ResourceId,
+    body: ApproveQuotaRequest | None = None,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Grant the teacher role for the requested course, until
+    courses.teacher_role_grace_days after it ends, and approve the course
+    with the requested quota or the limits given here."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    user = await locked_requester(db, user_id)
+    if user.is_course_user:
+        raise HTTPException(status_code=400, detail="A course user cannot get a role")
+    course = await requested_course(db, user.id)
+    if course is None:
+        raise HTTPException(
+            status_code=409,
+            detail="This request names no course; deny it, or use Make Teacher with a course",
+        )
+    student_limit, course_limit, rate_k = granted_limits(course, body)
+    apply_quota(course, student_limit, course_limit, rate_k, admin.id)
+    course.quota_review_note = None
+    user.teacher_requested_at = None
+    await make_course_teacher(db, user, course)
+    await commit_or_fail(db, user, "Failed to approve the request")
+    logger.info("admin=%s action=approve_teacher_request user_id=%s course_id=%s student_limit=%s "
+                "course_limit=%s rate_k=%s teacher_until=%s",
+                admin.id, user.id, course.id, course.student_limit, course.course_limit, course.rate_k,
+                isoformat_utc(user.teacher_until))
+    course_mail.teacher_role_given(user, course, user.teacher_until, requested=True)
+    return UserResponse.of(user, await defined_roles_of(db, user.id))
+
+
+class AssignTeacherRequest(BaseModel):
+    """Make Teacher: the course the role is for, created for the user and
+    approved at once."""
+    name: Annotated[str, Field(min_length=1, max_length=200), DisplayText]
+    starts_on: date
+    ends_on: date
+    max_seats: int = Field(..., ge=1)
+    student_limit: int | None = Field(None, ge=1)
+    course_limit: int | None = Field(None, ge=1)
+    rate_k: float | None = Field(None, gt=0, lt=1)
+
+
+@router.post("/users/{user_id}/teacher", response_model=UserResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def assign_teacher(
+    request: Request,
+    user_id: ResourceId,
+    body: AssignTeacherRequest,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Make the user a teacher for a new course; the role ends like one
+    granted from a request."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    user = (await db.execute(
+        select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.is_course_user:
+        raise HTTPException(status_code=400, detail="A course user cannot get a role")
+    if user.is_teacher:
+        raise HTTPException(status_code=409, detail="This user is already a teacher")
+    if user.teacher_requested_at is not None:
+        raise HTTPException(status_code=409, detail="Approve or deny this user's open teacher-role request")
+    starts_at, ends_at = course_window(body)
+    now = utcnow()
+    course = Course(
+        name=body.name, teacher_id=user.id, starts_at=starts_at, ends_at=ends_at,
+        max_seats=body.max_seats, seats_claimed=0, join_code_hash=None,
+        terms_version=get_config().courses.terms_version, terms_accepted_at=now,
+        requested_student_limit=body.student_limit, requested_course_limit=body.course_limit,
+        quota_requested_at=now,
+    )
+    apply_quota(course, body.student_limit, body.course_limit, body.rate_k, admin.id, now)
+    db.add(course)
+    await make_course_teacher(db, user, course)
+    await commit_or_fail(db, user, "Failed to make the user a teacher")
+    logger.info("admin=%s action=assign_teacher user_id=%s course_id=%s teacher_until=%s",
+                admin.id, user.id, course.id, isoformat_utc(user.teacher_until))
+    course_mail.teacher_role_given(user, course, user.teacher_until, requested=False)
+    course_mail.teacher_assigned(user, course, admin, user.teacher_until)
+    return UserResponse.of(user, await defined_roles_of(db, user.id))
+
+
+@router.post("/users/{user_id}/teacher-request/deny", response_model=UserResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def deny_teacher_request(
+    request: Request,
+    user_id: ResourceId,
+    body: DenyTeacherRequest,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Deny the request and close its course; the requester is mailed the note."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    user = await locked_requester(db, user_id)
+    note = (body.note or "").strip() or None
+    course = await requested_course(db, user.id)
+    if course is not None:
+        await deny_requested_course(db, course, admin.id, note)
+    user.teacher_requested_at = None
+    try:
+        await db.commit()
+        await db.refresh(user)
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to deny the request")
+    logger.info("admin=%s action=deny_teacher_request user_id=%s course_id=%s",
+                admin.id, user.id, course.id if course else None)
+    course_mail.teacher_request_denied(user, course, note)
     return UserResponse.of(user, await defined_roles_of(db, user.id))
 
 
@@ -674,14 +899,6 @@ def admin_course_response(c: Course) -> AdminCourseResponse:
     )
 
 
-class ApproveQuotaRequest(BaseModel):
-    """The limits to grant; a field left out takes the teacher's request
-    (limits) or courses.default_rate_k (rate_k)."""
-    student_limit: int | None = Field(None, ge=1)
-    course_limit: int | None = Field(None, ge=1)
-    rate_k: float | None = Field(None, gt=0, lt=1)
-
-
 class RejectQuotaRequest(BaseModel):
     note: Annotated[str, Field(min_length=1, max_length=500), DisplayText]
 
@@ -693,7 +910,7 @@ async def list_courses(
     response: Response,
     page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 20,
-    quota_status: Annotated[Literal["pending", "approved", "rejected"] | None, Query()] = None,
+    quota_status: Annotated[Literal["pending", "approved", "rejected", "teacher_request"] | None, Query()] = None,
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
@@ -732,13 +949,11 @@ async def approve_course_quota(
     approved one. Students can get tokens from then on."""
     admin = await lock_admin_actor(db, admin.id, request)
     course = await locked_course(db, course_id)
-    fields = body.model_fields_set
-    student_limit = body.student_limit if "student_limit" in fields else course.requested_student_limit
-    course_limit = body.course_limit if "course_limit" in fields else course.requested_course_limit
-    rate_k = body.rate_k if "rate_k" in fields else course.rate_k
-    problem = check_quota_limits(student_limit, course_limit)
-    if problem:
-        raise HTTPException(status_code=400, detail=problem)
+    if course.quota_status == QUOTA_TEACHER_REQUEST:
+        raise HTTPException(status_code=409, detail="Approve or deny the teacher-role request in the Users tab")
+    student_limit, course_limit, rate_k = granted_limits(course, body)
+    if "rate_k" not in body.model_fields_set:
+        rate_k = course.rate_k
     apply_quota(course, student_limit, course_limit, rate_k, admin.id)
     course.quota_review_note = None
     try:

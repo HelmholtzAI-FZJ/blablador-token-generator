@@ -152,6 +152,7 @@
             {% if is_administrator %}
             <a href="/admin/tokens" style="color: #f39c12; font-weight: bold;">Admin Panel</a>
             {% endif %}
+            {% if docs_url %}<a href="{{ docs_url }}" target="_blank" rel="noopener noreferrer" style="color: white; text-decoration: none;">Documentation</a>{% endif %}
             <a href="/logout" data-action="logout" style="color: white; text-decoration: none; cursor: pointer;">Logout</a>
         </div>
     </header>
@@ -280,9 +281,38 @@ curl {{ api_url }}/api/v1/user \
         {% if courses.enabled and course_mail and courses.notify_by_mail and courses.allow_teacher_requests and not can_teach and not user.is_course_user %}
         <div class="card" id="teacherRequestCard">
             <h2>Teaching a course?</h2>
-            <p class="muted">Teachers can give each student of a course a token that ends with the course. Ask the administrators for the teacher role; you get an email once it is granted.</p>
-            <p id="teacherRequestStatus" class="muted"{% if not user.teacher_requested_at %} hidden{% endif %}>Requested on <span data-utc-date="{{ user.teacher_requested_at.isoformat() + 'Z' if user.teacher_requested_at else '' }}"></span>; waiting for an administrator.</p>
-            <button class="btn" data-action="request-teacher-role"{% if user.teacher_requested_at %} hidden{% endif %}>Request teacher role</button>
+            <p class="muted">Teachers can give each student of a course a token that ends with the course. Describe the course you want to run and ask the administrators for the teacher role. You get an email when they approve or deny it. The role lasts while the course does, and ends {{ courses.teacher_role_grace_days }} day(s) after its last day.</p>
+            <p id="teacherRequestStatus" class="muted"{% if not user.teacher_requested_at %} hidden{% endif %}>Requested on <span data-utc-date="{{ user.teacher_requested_at.isoformat() + 'Z' if user.teacher_requested_at else '' }}"></span><span id="teacherRequestCourse">{% if teacher_request_course %} for "{{ teacher_request_course.name }}" ({{ teacher_request_course.starts_at.date() }} to {{ teacher_request_last_day }}){% endif %}</span>; waiting for an administrator.</p>
+            <form id="teacherRequestForm"{% if user.teacher_requested_at %} hidden{% endif %}>
+                <div class="form-group">
+                    <label for="requestCourseName">Course name</label>
+                    <input type="text" id="requestCourseName" maxlength="200" required>
+                </div>
+                <div class="form-group">
+                    <label for="requestCourseStarts">First day</label>
+                    <input type="date" id="requestCourseStarts" required>
+                </div>
+                <div class="form-group">
+                    <label for="requestCourseEnds">Last day (at most {{ courses.max_days }} days)</label>
+                    <input type="date" id="requestCourseEnds" required>
+                </div>
+                <div class="form-group">
+                    <label for="requestCourseSeats">Seats</label>
+                    <input type="number" id="requestCourseSeats" min="1" max="{{ courses.max_seats }}" value="{{ courses.max_seats }}" required>
+                </div>
+                <div class="form-group">
+                    <label for="requestStudentLimit">Requested tokens per student (empty: no limit)</label>
+                    <input type="number" id="requestStudentLimit" min="1" max="{{ courses.max_student_limit }}">
+                </div>
+                <div class="form-group">
+                    <label for="requestCourseLimit">Requested tokens for the whole course (empty: no limit)</label>
+                    <input type="number" id="requestCourseLimit" min="1" max="{{ courses.max_course_limit }}">
+                </div>
+                <div class="form-group">
+                    <label><input type="checkbox" id="requestCourseTerms" required> {{ courses.terms_text }}</label>
+                </div>
+                <button type="submit" class="btn">Request teacher role</button>
+            </form>
         </div>
         {% endif %}
         </div>
@@ -291,6 +321,7 @@ curl {{ api_url }}/api/v1/user \
         <div id="courses-tab" class="tab-content">
         <div class="card" id="coursesCard" data-max-days="{{ courses.max_days }}" data-max-seats="{{ courses.max_seats }}" data-mail="{{ 'true' if course_mail else 'false' }}">
             <h2>My courses</h2>
+            {% if user.teacher_until %}<p class="muted">Your teacher role ends on <span data-utc-date="{{ user.teacher_until.isoformat() + 'Z' }}"></span>, {{ courses.teacher_role_grace_days }} day(s) after your course; further courses must end by then.</p>{% endif %}
             <p class="muted">Students who sign in and open your course's join link get one token each, valid from the first day of the course until the end of its last day (UTC). A course lasts at most {{ courses.max_days }} days and has at most {{ courses.max_seats }} seats; you can run {{ courses.max_active_per_teacher }} at a time. A seat stays used once claimed, so the link stops working when the course is full.</p>
             <form id="createCourseForm">
                 <div class="form-group">

@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from http import HTTPStatus
 import logging as _logging
+from datetime import timedelta
 from pathlib import Path
 import re
 from urllib.parse import urlencode
@@ -51,6 +52,7 @@ from app.auth import (
 from app.api import applications, courses, key_requests, tokens, validate, admin, roles
 from app.courses import (
     TEACHER_DELETED, claim_course_tokens, close_courses_of, is_join_code, open_invitation_count,
+    requested_course,
 )
 from app.api.tokens import TOKEN_DESCRIPTION_MAX_LENGTH, TOKEN_NAME_MAX_LENGTH, manageable_by
 from app.validation import without_unsafe_characters
@@ -100,6 +102,7 @@ app.state.limiter = limiter
 APP_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=APP_DIR / "templates")
 templates.env.filters["utc_iso"] = lambda value: isoformat_utc(value) or ""
+templates.env.globals["docs_url"] = config.app.docs_url
 
 
 def wants_html(request: Request) -> bool:
@@ -471,6 +474,7 @@ async def dashboard(
     prefilled = token_prefill(name, description, days) if prefill else None
     same_name = await key_requests.same_name_tokens(db, user, prefilled["name"]) if prefilled and prefilled["name"] else []
 
+    requested = await requested_course(db, user.id, lock=False) if user.teacher_requested_at else None
     return templates.TemplateResponse(request, "dashboard.html", {
         "app_name": config.app.name,
             "api_url": config.app.api_url,
@@ -490,6 +494,8 @@ async def dashboard(
             "login_name": config.login.name,
             "token_prefill": prefilled,
             "same_name_tokens": same_name,
+            "teacher_request_course": requested,
+            "teacher_request_last_day": (requested.ends_at - timedelta(days=1)).date() if requested else None,
         }
     )
 
@@ -542,6 +548,7 @@ async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, t
         "csrf_token": request.state.csrf_token,
         "login_name": config.login.name,
         "local_enabled": config.local.enabled,
+        "teacher_role_grace_days": config.courses.teacher_role_grace_days,
     })
 
 

@@ -2,7 +2,7 @@
 decisions to the person who asked. Sent after the change is committed, in
 the background; a failed send is logged and never fails the request."""
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from app.config import get_config
 from app.courses import QUOTA_APPROVED
@@ -55,12 +55,64 @@ def _to_user(user: User | None, subject: str, body: str) -> None:
         send_mail_later([user.email], f"{get_config().app.name}: {subject}", _sign(body))
 
 
-def teacher_role_requested(user: User) -> None:
+def _day(moment: datetime) -> str:
+    return f"{moment.date().isoformat()} (UTC)"
+
+
+def teacher_role_requested(user: User, course: Course) -> None:
     run_later(_notify_admins(
         "teacher role requested",
-        f"{user.name} <{user.email}> asks for the teacher role, to run courses.\n\n"
-        f"Grant it with \"Make Teacher\" in the admin panel, Users tab:\n{_url('/admin/tokens')}\n\n",
+        f"{user.name} <{user.email}> asks for the teacher role, to run the course \"{course.name}\".\n\n"
+        f"Dates: {_dates(course)}\nSeats: {course.max_seats}\n"
+        f"Requested per student: {_limit(course.requested_student_limit)}\n"
+        f"Requested per course: {_limit(course.requested_course_limit)}\n\n"
+        f"Approve or deny it in the admin panel, Users tab:\n{_url('/admin/tokens')}\n\n",
     ))
+
+
+def teacher_role_given(user: User, course: Course, until: datetime, *, requested: bool) -> None:
+    what = ("approved your request for the teacher role and your course" if requested
+            else "gave you the teacher role for the course")
+    _to_user(
+        user, "teacher role approved" if requested else "you can now run courses",
+        f"Dear {user.name},\n\nAn administrator {what} "
+        f"\"{course.name}\" ({_dates(course)}).\n\n"
+        f"Per student: {_limit(course.student_limit)}\nPer course: {_limit(course.course_limit)}\n\n"
+        f"Create the course's join link, or invite your students, in the \"My courses\" tab of your "
+        f"dashboard:\n{_url('/dashboard')}\n\n"
+        f"The teacher role lasts while the course does: it ends on {_day(until)}.\n\n",
+    )
+
+
+def teacher_assigned(user: User, course: Course, admin: User, until: datetime) -> None:
+    """Tell the administrators that one of them made someone a teacher."""
+    run_later(_notify_admins(
+        f"new course \"{course.name}\"",
+        f"{admin.name} <{admin.email}> made {user.name} <{user.email}> a teacher "
+        f"for the course \"{course.name}\".\n\n"
+        f"Dates: {_dates(course)}\nSeats: {course.max_seats}\n"
+        f"Per student: {_limit(course.student_limit)}\nPer course: {_limit(course.course_limit)}\n"
+        f"Teacher role ends: {_day(until)}\n\n"
+        f"Review it in the admin panel, Courses tab:\n{_url('/admin/tokens')}\n\n",
+    ))
+
+
+def teacher_request_denied(user: User, course: Course | None, note: str | None) -> None:
+    what = f" to run the course \"{course.name}\"" if course is not None else ""
+    reason = f"Note: {note}\n\n" if note else ""
+    _to_user(
+        user, "teacher role not approved",
+        f"Dear {user.name},\n\nAn administrator did not approve your request for the teacher role{what}.\n\n"
+        f"{reason}You can make a new request on your dashboard:\n{_url('/dashboard')}\n\n",
+    )
+
+
+def teacher_role_ended(user: User) -> None:
+    _to_user(
+        user, "teacher role ended",
+        f"Dear {user.name},\n\nYour course has ended, and so has the teacher role you were given for it.\n\n"
+        f"To run another course, request the teacher role again:\n{_url('/dashboard')}\n\n",
+    )
 
 
 def teacher_role_granted(user: User) -> None:

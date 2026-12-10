@@ -18,14 +18,51 @@ SUSPENDED_BY_TEACHER = "closed_by_teacher"
 SUSPENDED_BY_ADMIN = "suspended_by_admin"
 TEACHER_ROLE_REMOVED = "teacher_role_removed"
 TEACHER_DELETED = "teacher_deleted"
+TEACHER_REQUEST_DENIED = "teacher_request_denied"
 
 QUOTA_PENDING = "pending"
 QUOTA_APPROVED = "approved"
 QUOTA_REJECTED = "rejected"
+# The course of a teacher-role request: nobody joins it until an
+# administrator approves the request, quota approval or not.
+QUOTA_TEACHER_REQUEST = "teacher_request"
 
 
 def quota_approved(course: Course) -> bool:
+    if course.quota_status == QUOTA_TEACHER_REQUEST:
+        return False
     return course.quota_status == QUOTA_APPROVED or not get_config().courses.require_quota_approval
+
+
+async def requested_course(db: AsyncSession, user_id: str, lock: bool = True) -> Course | None:
+    """The open course of the user's teacher-role request."""
+    query = (
+        select(Course)
+        .where(Course.teacher_id == user_id, Course.quota_status == QUOTA_TEACHER_REQUEST,
+               active_condition(utcnow()))
+        .order_by(Course.created_at.desc()).limit(1)
+    )
+    if lock:
+        query = query.with_for_update()
+    return (await db.execute(query)).scalar_one_or_none()
+
+
+def teacher_role_end(course: Course) -> datetime:
+    return course.ends_at + timedelta(days=get_config().courses.teacher_role_grace_days)
+
+
+def approve_requested_course(course: Course, reviewer_id: str | None) -> None:
+    """The request was granted: its course gets the quota it asked for."""
+    apply_quota(course, course.requested_student_limit, course.requested_course_limit, None, reviewer_id)
+    course.quota_review_note = None
+
+
+async def deny_requested_course(db: AsyncSession, course: Course, reviewer_id: str, note: str | None) -> None:
+    course.quota_status = QUOTA_REJECTED
+    course.quota_review_note = note
+    course.quota_reviewed_at = utcnow()
+    course.quota_reviewed_by_id = reviewer_id
+    await close_course(db, course, TEACHER_REQUEST_DENIED)
 
 
 def check_quota_limits(student_limit: int | None, course_limit: int | None) -> str | None:

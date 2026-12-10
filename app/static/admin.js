@@ -93,8 +93,9 @@ async function loadUsers(page = 1) {
                 <td>
                     ${user.roles.map(role => `<span class="badge ${role === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role)}</span>`).join('')}
                     ${user.teacher_requested_at && !user.can_teach
-                        ? `<span class="badge badge-pending" title="Requested ${escapeHtml(new Date(user.teacher_requested_at).toLocaleString())}">Teacher requested</span>`
+                        ? `<span class="badge badge-pending" title="Requested ${escapeHtml(new Date(user.teacher_requested_at).toLocaleString())}">Teacher requested</span>${describeRequestedCourse(user.teacher_request_course)}`
                         : ''}
+                    ${user.teacher_until ? `<div class="muted">Teacher until ${escapeHtml(new Date(user.teacher_until).toLocaleDateString())}</div>` : ''}
                     ${user.roles.length === 0 && !user.teacher_requested_at ? '<span style="color:#999;">none</span>' : ''}
                 </td>
                 <td>${new Date(user.created_at).toLocaleString()}</td>
@@ -104,8 +105,12 @@ async function loadUsers(page = 1) {
                         : ''}
                     ${user.is_course_user ? '' : `<button class="btn btn-small" data-action="edit-user-roles" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-roles="${escapeHtml(JSON.stringify(user.roles))}">Edit Roles</button>
                     <button class="btn btn-small" data-action="toggle-admin" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-admin="${user.is_admin}">${user.is_admin ? 'Remove Admin' : 'Make Admin'}</button>
-                    <button class="btn btn-small" data-action="toggle-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-teacher="${user.is_teacher}">${user.is_teacher ? 'Remove Teacher' : 'Make Teacher'}</button>
-                    ${user.teacher_requested_at ? `<button class="btn btn-small" data-action="decline-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Decline</button>` : ''}`}
+                    ${user.is_teacher
+                        ? `<button class="btn btn-small" data-action="remove-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Remove Teacher</button>`
+                        : user.teacher_requested_at ? '' : `<button class="btn btn-small" data-action="make-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Make Teacher</button>`}
+                    ${user.teacher_requested_at && user.teacher_request_course ? `<button class="btn btn-small" data-action="approve-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}" data-course="${escapeHtml(JSON.stringify(user.teacher_request_course))}">Approve</button>` : ''}
+                    ${user.teacher_requested_at ? `
+                    <button class="btn btn-small" data-action="decline-teacher" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Deny</button>` : ''}`}
                     <button class="btn btn-small btn-danger" data-action="revoke-credentials" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Revoke All Credentials</button>
                     <button class="btn btn-small btn-danger" data-action="delete-user" data-id="${escapeHtml(user.id)}" data-account="${escapeHtml(describeAccount(user))}">Delete</button>
                 </td>
@@ -345,28 +350,106 @@ async function deleteOrphanedApplication(applicationId, name) {
     }
 }
 
-async function toggleTeacher(userId, account, isTeacher) {
-    const question = isTeacher
-        ? `Remove teacher rights from ${account}? Their running course is closed and its tokens revoked.`
-        : `Allow ${account} to run courses? They are told by email.`;
-    if (!confirm(question)) return;
+async function removeTeacher(userId, account) {
+    if (!confirm(`Remove teacher rights from ${account}? Their running course is closed and its tokens revoked.`)) return;
     const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
         method: 'PATCH',
         headers: csrfHeaders({'Content-Type': 'application/json'}),
-        body: JSON.stringify({is_teacher: !isTeacher}),
+        body: JSON.stringify({is_teacher: false}),
     });
     if (!response.ok) alert('Teacher change failed: ' + await errorMessage(response));
     loadUsers(usersPage);
 }
 
-async function declineTeacher(userId, account) {
-    if (!confirm(`Decline the teacher-role request of ${account}? They are not notified.`)) return;
-    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
-        method: 'PATCH',
+// The teacher dialog: Make Teacher describes a new course; approving a
+// request shows the requested course and lets the quota be changed.
+let _teacherModal = null;
+
+function setTeacherField(id, value, editable) {
+    const input = document.getElementById(id);
+    input.value = value ?? '';
+    input.disabled = !editable;
+}
+
+function openTeacherModal(userId, account, course) {
+    _teacherModal = {userId, approving: Boolean(course)};
+    document.getElementById('teacherModalTitle').textContent = course ? 'Approve teacher request' : 'Make Teacher';
+    document.getElementById('teacherModalSubmit').textContent = course ? 'Approve' : 'Make Teacher';
+    document.getElementById('teacherModalAccount').textContent = account;
+    const lastDay = course
+        ? new Date(new Date(course.ends_at).getTime() - 86400000).toISOString().slice(0, 10) : '';
+    setTeacherField('teacherCourseName', course?.name, !course);
+    setTeacherField('teacherCourseStarts', course?.starts_at.slice(0, 10), !course);
+    setTeacherField('teacherCourseEnds', lastDay, !course);
+    setTeacherField('teacherCourseSeats', course?.max_seats, !course);
+    setTeacherField('teacherStudentLimit', course?.requested_student_limit, true);
+    setTeacherField('teacherCourseLimit', course?.requested_course_limit, true);
+    setTeacherField('teacherRateK', '', true);
+    document.getElementById('teacherModal').style.display = 'flex';
+}
+
+function closeTeacherModal() {
+    document.getElementById('teacherModal').style.display = 'none';
+    _teacherModal = null;
+}
+
+function numberOrNull(id) {
+    const value = document.getElementById(id).value;
+    return value === '' ? null : Number(value);
+}
+
+document.getElementById('teacherForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!_teacherModal) return;
+    const {userId, approving} = _teacherModal;
+    const body = {
+        student_limit: numberOrNull('teacherStudentLimit'),
+        course_limit: numberOrNull('teacherCourseLimit'),
+    };
+    const rateK = numberOrNull('teacherRateK');
+    if (rateK !== null) body.rate_k = rateK;
+    if (!approving) {
+        Object.assign(body, {
+            name: document.getElementById('teacherCourseName').value,
+            starts_on: document.getElementById('teacherCourseStarts').value,
+            ends_on: document.getElementById('teacherCourseEnds').value,
+            max_seats: Number(document.getElementById('teacherCourseSeats').value),
+        });
+    }
+    const url = approving
+        ? `/api/admin/users/${encodeURIComponent(userId)}/teacher-request/approve`
+        : `/api/admin/users/${encodeURIComponent(userId)}/teacher`;
+    const response = await fetch(url, {
+        method: 'POST',
         headers: csrfHeaders({'Content-Type': 'application/json'}),
-        body: JSON.stringify({teacher_requested: false}),
+        body: JSON.stringify(body),
     });
-    if (!response.ok) alert('Decline failed: ' + await errorMessage(response));
+    if (!response.ok) {
+        alert((approving ? 'Approval failed: ' : 'Make Teacher failed: ') + await errorMessage(response));
+        return;
+    }
+    closeTeacherModal();
+    loadUsers(usersPage);
+});
+
+function describeRequestedCourse(course) {
+    if (!course) return '';
+    const last = new Date(new Date(course.ends_at).getTime() - 86400000).toISOString().slice(0, 10);
+    const limit = value => value == null ? 'no limit' : value.toLocaleString();
+    return `<div class="muted">"${escapeHtml(course.name)}", ${escapeHtml(course.starts_at.slice(0, 10))} to ${escapeHtml(last)},
+        ${course.max_seats} seats; per student ${escapeHtml(limit(course.requested_student_limit))},
+        per course ${escapeHtml(limit(course.requested_course_limit))}</div>`;
+}
+
+async function declineTeacher(userId, account) {
+    const note = prompt(`Deny the teacher-role request of ${account}? They are told by email; you may add a reason:`, '');
+    if (note === null) return;
+    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/teacher-request/deny`, {
+        method: 'POST',
+        headers: csrfHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({note: note.trim() || null}),
+    });
+    if (!response.ok) alert('Deny failed: ' + await errorMessage(response));
     loadUsers(usersPage);
 }
 
@@ -473,7 +556,8 @@ async function openUserRoles(userId, account, held) {
     document.getElementById('rolesModalAccount').textContent = account;
     document.getElementById('rolesModalChoices').innerHTML = roles.map(role => `
         <label class="role-choice">
-            <input type="checkbox" value="${escapeHtml(role.name)}" ${held.includes(role.name) ? 'checked' : ''}>
+            <input type="checkbox" value="${escapeHtml(role.name)}" ${held.includes(role.name) ? 'checked' : ''}
+                ${role.name === 'teacher' && !held.includes('teacher') ? 'disabled title="Given for a course: use Make Teacher"' : ''}>
             <span class="badge ${role.name === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role.name)}</span>
             <small>${escapeHtml(grantsText(role))}${role.description ? ' — ' + escapeHtml(role.description) : ''}</small>
         </label>
@@ -709,8 +793,11 @@ registerActions({
         document.getElementById('applicationSearch').value = '';
         loadApplications();
     },
+    'approve-teacher': (el) => openTeacherModal(el.dataset.id, el.dataset.account, JSON.parse(el.dataset.course)),
+    'make-teacher': (el) => openTeacherModal(el.dataset.id, el.dataset.account, null),
+    'remove-teacher': (el) => removeTeacher(el.dataset.id, el.dataset.account),
+    'close-teacher': () => closeTeacherModal(),
     'decline-teacher': (el) => declineTeacher(el.dataset.id, el.dataset.account),
-    'toggle-teacher': (el) => toggleTeacher(el.dataset.id, el.dataset.account, el.dataset.teacher === 'true'),
     'approve-quota': (el) => approveQuota(el),
     'reject-quota': (el) => rejectQuota(el),
     'suspend-course': (el) => suspendCourse(el.dataset.id, el.dataset.name),

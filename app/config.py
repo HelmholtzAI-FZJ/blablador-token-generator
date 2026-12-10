@@ -24,6 +24,9 @@ class AppConfig(SecurityConfigModel):
     token_hash_key: str = ""
     debug: bool = False
     api_url: str = "https://localhost:8080"
+    # Linked as "Documentation" from every page; empty hides the link.
+    docs_url: str = Field("https://helmholtzai-fzj.github.io/blablador-token-generator/",
+                          pattern=r"^$|^https://[^\s\"'<>`$]+$", max_length=500)
     # Secure, __Host- prefixed cookies. Only disable for local development
     # over plain http.
     secure_cookies: bool = True
@@ -291,6 +294,10 @@ class CourseConfig(SecurityConfigModel):
     require_quota_approval: bool = True
     # Signed-in users may ask for the teacher role from their dashboard.
     allow_teacher_requests: bool = True
+    # Every teacher role is for a course (an approved request, or Make
+    # Teacher) and ends this many days after it; the daily
+    # course-maintenance job removes it and mails the teacher.
+    teacher_role_grace_days: int = Field(2, ge=0, le=365)
     # Mail (needs smtp.enabled) the administrators about teacher-role
     # requests, new courses and quota requests, and the requester about the
     # role granted or the quota approved or rejected.

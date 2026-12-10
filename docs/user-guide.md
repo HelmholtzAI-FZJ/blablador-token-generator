@@ -80,13 +80,20 @@ counting revoked and expired ones). Delete revoked tokens you no longer need.
 
 ## Courses
 
-To run courses, ask for the teacher role with **Request teacher role** on
-the dashboard. The button is shown only when mail is enabled
-(`smtp.enabled` and `courses.notify_by_mail`); in that case the
-administrators are told by email, and you get an email once the role is
-granted.
+To run a course, describe it under **Teaching a course?** on the dashboard:
+its name, first and last day, seats and the quota you need, then accept the
+terms and press **Request teacher role**. The form is shown only when mail is
+enabled (`smtp.enabled` and `courses.notify_by_mail`). The administrators are
+told by email; they may change the quota, and you get an email when they
+approve or deny the request.
 
-If an administrator made you a teacher, the dashboard has a **Courses** card.
+The teacher role is for that course: it ends two days after the course's last
+day, and you are mailed when it does. While you have it, further courses must
+end by the last day of the course you asked for; the **Courses** card shows
+when your role ends. For another course later, request the role again.
+
+Once you are a teacher, the dashboard has a **Courses** card, with your
+approved course already in it: press **New join link** to get its link.
 When mail is enabled, the administrators are mailed about each new course,
 and you are mailed when its quota is approved or rejected.
 

@@ -69,6 +69,9 @@ class User(Base):
     is_teacher: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # When the user asked for the teacher role; cleared once decided.
     teacher_requested_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # When a teacher role granted from a request ends; None while the role
+    # is not held or does not end.
+    teacher_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
     # Created by using a mailed course invitation: owns course tokens, cannot
     # sign in, and never gets a password or a role. Replaced by the real
     # account when someone signs in with this address verified.
