@@ -1,7 +1,7 @@
 # Blablador Token Generator
 
 The Token Generator issues the API tokens people use to call
-[Blablador](https://helmholtz-blablador.fz-juelich.de), the large language
+[Blablador](https://blablador.fz-juelich.de), the large language
 model service of Helmholtz AI at Forschungszentrum Jülich.
 
 People sign in with **JSC Login** (Unity-IDM, OAuth 2.0), create personal API
@@ -39,6 +39,7 @@ flowchart LR
 | --- | --- |
 | Run it on your machine | [Getting started](getting-started.md) |
 | Create and use a token | [User guide](user-guide.md) |
+| Give a course that uses Blablador | [Teaching a course](teaching.md) |
 | Validate tokens from a gateway or service | [API reference](api.md#validate-a-token) |
 | Put it into production | [Production checklist](deployment/checklist.md), then [Kubernetes](deployment/kubernetes.md) |
 | Look up a setting | [Configuration reference](configuration.md) |

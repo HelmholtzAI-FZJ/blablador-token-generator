@@ -40,6 +40,7 @@ nav:
   - Getting started: getting-started.md
   - Using the service:
       - User guide: user-guide.md
+      - Teaching a course: teaching.md
       - API reference: api.md
       - Getting a key into your app: app-integration.md
   - Deployment:
