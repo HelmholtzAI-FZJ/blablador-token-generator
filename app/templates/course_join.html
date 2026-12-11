@@ -15,6 +15,7 @@
             background: #f5f5f5;
             min-height: 100vh;
             display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
         }
@@ -92,6 +93,8 @@
             From <span class="datetime-date" data-utc="{{ course.starts_at|utc_iso }}">{{ course.starts_at.strftime('%Y-%m-%d') }}</span>
             until <span class="datetime-date" data-utc="{{ course.ends_at|utc_iso }}">{{ course.ends_at.strftime('%Y-%m-%d') }}</span> (end of the course, UTC).
         </p>
+        {% if course.description %}<p style="white-space:pre-wrap; text-align:left;">{{ course.description }}</p>{% endif %}
+        {% if course.url %}<p><a href="{{ course.url }}" target="_blank" rel="noopener noreferrer">Course web page</a></p>{% endif %}
         {% if invited %}
         <p>This link gives you one personal API token for this course, shown once. It works only while the course
            runs; your teacher can see when it was last used and can revoke it. Do not share it.

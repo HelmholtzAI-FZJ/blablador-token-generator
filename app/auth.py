@@ -482,6 +482,8 @@ async def get_or_create_user(userinfo: dict, db: AsyncSession) -> User:
             await db.commit()
             await db.refresh(user)
             _audit.info("user=%s action=oauth_account_created is_admin=%s", user.id, user.is_admin)
+            from app import account_mail
+            await account_mail.new_user_created(db, user, f"first sign-in with {config.login.name}")
         except Exception as exc:
             await db.rollback()
             _audit.error("action=oauth_account_creation_failed error=%s", type(exc).__name__)

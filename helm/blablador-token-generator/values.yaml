@@ -255,6 +255,9 @@ config:
     token_search_page_size: 50
   roles:
     max_roles: 50
+  rate_categories:
+    max_categories: 50
+    max_internal_domains: 200
   smtp:
     enabled: false
     host: ''
@@ -272,6 +275,7 @@ config:
     - 7
     - 1
     batch_size: 200
+    new_user_admin_mail: true
   courses:
     enabled: false
     max_days: 21

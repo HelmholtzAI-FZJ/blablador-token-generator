@@ -58,6 +58,7 @@ def test_teacher_request_mails_admins_once(client, admin, mailbox):
     assert "ops@example.org" in messages[0]["to"]
     assert email_of(client, admin) in messages[0]["to"]
     assert email_of(client, user) in messages[0]["body"]
+    assert "Prompting and evaluating language models." in messages[0]["body"]
 
 
 def test_admin_list_shows_request_and_granting_mails_the_user(client, admin, mailbox):

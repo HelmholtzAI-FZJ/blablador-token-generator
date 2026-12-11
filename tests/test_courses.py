@@ -25,6 +25,7 @@ def today() -> date:
 def course_body(**changes) -> dict:
     body = {
         "name": "Intro to LLMs",
+        "description": "Prompting and evaluating language models.",
         "starts_on": today().isoformat(),
         "ends_on": (today() + timedelta(days=13)).isoformat(),
         "max_seats": 3,
@@ -78,6 +79,10 @@ class Session:
     def patch(self, path, **kwargs):
         self._cookies()
         return self.client.patch(path, headers=CSRF, **kwargs)
+
+    def put(self, path, **kwargs):
+        self._cookies()
+        return self.client.put(path, headers=CSRF, **kwargs)
 
     def get(self, path, **kwargs):
         self._cookies()
@@ -1567,3 +1572,31 @@ def test_copy_warning_outranks_the_test_box():
     static = Path(__file__).resolve().parents[1] / "app/static"
     assert ".token-alert').scrollIntoView" in (static / "course_join.js").read_text()
     assert (static / "dashboard.js").read_text().count(".token-alert').scrollIntoView") == 2
+
+
+def test_course_needs_a_description_and_keeps_an_optional_url(client):
+    teacher = Session(client, teacher=True)
+    for missing in ({"description": ""}, {"description": "   "}):
+        assert teacher.post("/courses", json=course_body(**missing)).status_code == 422
+    body = course_body()
+    del body["description"]
+    assert teacher.post("/courses", json=body).status_code == 422
+    for bad in ("javascript:alert(1)", "ftp://example.org", "https://exa mple.org", "https://x.org/\"><b>"):
+        assert teacher.post("/courses", json=course_body(url=bad)).status_code == 422, bad
+    created = teacher.post("/courses", json=course_body(
+        description="Line one\r\nLine two", url="https://example.org/course"))
+    assert created.status_code == 200, created.text
+    course = created.json()
+    assert course["description"] == "Line one\nLine two"
+    assert course["url"] == "https://example.org/course"
+    listed = teacher.get("/courses").json()[0]
+    assert (listed["description"], listed["url"]) == ("Line one\nLine two", "https://example.org/course")
+    page = client.get(course["join_url"].removeprefix("http://testserver")).text
+    assert "Line one\nLine two" in page
+    assert 'href="https://example.org/course"' in page
+
+
+def test_empty_course_url_is_stored_as_none(client):
+    teacher = Session(client, teacher=True)
+    course = teacher.post("/courses", json=course_body(url="  ")).json()
+    assert course["url"] is None

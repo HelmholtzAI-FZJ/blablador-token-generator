@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import BigInteger, String, DateTime, Boolean, Float, CheckConstraint, Column, ForeignKey, Index, Integer, Table, UniqueConstraint, text
+from sqlalchemy import BigInteger, String, DateTime, Boolean, Float, CheckConstraint, Column, ForeignKey, Index, Integer, Table, Text, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from typing import Optional
 
@@ -17,6 +17,28 @@ user_roles = Table(
     Column("user_id", String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
     Column("role_id", String(36), ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True, index=True),
 )
+
+
+class RateCategory(Base):
+    """How the API gateway throttles a user (external, internal, elevated,
+    punished, banned, ...). A user without one set by hand is internal or
+    external by their email domain (see InternalDomain)."""
+
+    __tablename__ = "rate_categories"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    name: Mapped[str] = mapped_column(String(32), unique=True)
+    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class InternalDomain(Base):
+    """An email domain whose users are internal unless set otherwise."""
+
+    __tablename__ = "internal_domains"
+
+    domain: Mapped[str] = mapped_column(String(253), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class Role(Base):
@@ -76,6 +98,11 @@ class User(Base):
     # sign in, and never gets a password or a role. Replaced by the real
     # account when someone signs in with this address verified.
     is_course_user: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # Set by an administrator; None means internal or external by email domain.
+    rate_category_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("rate_categories.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    rate_category: Mapped[Optional["RateCategory"]] = relationship(lazy="raise")
 
     tokens: Mapped[list["Token"]] = relationship(
         "Token", back_populates="user", cascade="all, delete-orphan", foreign_keys="Token.user_id"
@@ -162,6 +189,9 @@ class Course(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     name: Mapped[str] = mapped_column(String(255))
+    # Required for new courses; courses from before 1.8 have none.
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     teacher_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
     )

@@ -58,5 +58,19 @@ def _display_text(value: str | None) -> str | None:
 
 DisplayText = AfterValidator(_display_text)
 
+
+def _multiline_text(value: str | None) -> str | None:
+    """Display text that may span lines and paragraphs; tabs and line breaks are
+    allowed, other control and invisible formatting characters are not."""
+    if value is None:
+        return None
+    value = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if any(is_unsafe_character(character) for character in value if character not in "\n\t"):
+        raise ValueError("must not contain control or invisible formatting characters")
+    return value
+
+
+MultilineText = AfterValidator(_multiline_text)
+
 # A token or account in a URL path: the service creates them as UUIDs.
 ResourceId = Annotated[str, Path(min_length=1, max_length=36, pattern=r"^[0-9A-Za-z-]+$")]

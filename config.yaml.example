@@ -187,6 +187,12 @@ roles:
   # the built-in admin and teacher (1-1000).
   max_roles: 50
 
+rate_categories:
+  # Categories and internal email domains are edited in the admin panel
+  # (Rates tab); these only cap how many there may be.
+  max_categories: 50
+  max_internal_domains: 200
+
 smtp:
   # Email the administrators when an application loses its last owner.
   enabled: false
@@ -199,3 +205,11 @@ smtp:
   starttls: true
   use_tls: false
   timeout_seconds: 10.0
+
+notifications:
+  # Token expiry warnings, sent by `python -m app.manage notify-expiring-tokens`.
+  expiry_reminders: false
+  warning_days: [30, 7, 1]
+  batch_size: 200
+  # Email the administrators whenever an account is created (requires smtp).
+  new_user_admin_mail: true

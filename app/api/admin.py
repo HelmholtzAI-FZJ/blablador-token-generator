@@ -1,5 +1,4 @@
 import logging
-from datetime import date
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +7,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 from app.database import get_db, lock_user_for_update
 from app.models import Application, ApplicationMember, Course, CourseInvitation, ROLE_OWNER, Role, User, Token, user_roles
+from app.rate_categories import internal_domains, rate_of
 from app.roles import access_from, is_administrator, roles_of
 from app.config import get_config
 from app.tombstones import (
@@ -18,9 +18,9 @@ from app.auth import (
     get_current_admin, get_current_user, hash_password_async, invalidate_sessions, normalize_email,
     validate_password_strength,
 )
-from app import course_mail
+from app import account_mail, course_mail
 from app.api.applications import delete_application_and_tokens
-from app.api.courses import course_window
+from app.api.courses import CourseDetails, course_window
 from app.courses import (
     QUOTA_PENDING, QUOTA_REJECTED, QUOTA_TEACHER_REQUEST, apply_quota,
     check_quota_limits, deny_requested_course, quota_approved, requested_course, teacher_role_end,
@@ -74,6 +74,8 @@ class TeacherRequestCourse(BaseModel):
     """The course a teacher-role request is for."""
     id: str
     name: str
+    description: str | None = None
+    url: str | None = None
     starts_at: str
     ends_at: str
     max_seats: int
@@ -85,7 +87,8 @@ class TeacherRequestCourse(BaseModel):
     @classmethod
     def of(cls, course: Course) -> "TeacherRequestCourse":
         return cls(
-            id=course.id, name=course.name, starts_at=isoformat_utc(course.starts_at),
+            id=course.id, name=course.name, description=course.description, url=course.url,
+            starts_at=isoformat_utc(course.starts_at),
             ends_at=isoformat_utc(course.ends_at), max_seats=course.max_seats,
             requested_student_limit=course.requested_student_limit,
             requested_course_limit=course.requested_course_limit,
@@ -113,6 +116,11 @@ class UserResponse(BaseModel):
     # Permissions from the built-in flags or any defined role.
     can_administer: bool = False
     can_teach: bool = False
+    # The API gateway's rate category, and whether it follows from the email
+    # domain (internal or external) rather than being set by hand. Filled
+    # in by the user listing.
+    rate_category: str | None = None
+    rate_automatic: bool | None = None
 
     @classmethod
     def of(cls, user: User, defined: list[Role], requested: Course | None = None) -> "UserResponse":
@@ -308,7 +316,7 @@ async def list_users(
     """Accounts, newest first; q matches part of the email, name or OAuth
     subject, ignoring case."""
     offset = (page - 1) * page_size
-    query = select(User).options(selectinload(User.roles))
+    query = select(User).options(selectinload(User.roles), selectinload(User.rate_category))
     search = (q or "").strip().lower()
     if search:
         query = query.where(or_(
@@ -328,9 +336,14 @@ async def list_users(
     logger.info("admin=%s action=list_users page=%d searched=%s", admin.id, page, bool(search))
 
     requested = await requested_courses_of(db, [u.id for u in users if u.teacher_requested_at is not None])
-    return [
-        UserResponse.of(u, u.roles, requested.get(u.id)) for u in users
-    ]
+    domains = await internal_domains(db)
+    listed = []
+    for u in users:
+        entry = UserResponse.of(u, u.roles, requested.get(u.id))
+        rate = rate_of(u, domains, u.rate_category.name if u.rate_category else None)
+        entry.rate_category, entry.rate_automatic = rate.category, rate.automatic
+        listed.append(entry)
+    return listed
 
 
 async def requested_courses_of(db: AsyncSession, user_ids: list[str]) -> dict[str, Course]:
@@ -396,6 +409,7 @@ async def create_user(
         user.email,
         user.is_admin,
     )
+    await account_mail.new_user_created(db, user, f"by the administrator {admin.email}")
 
     return UserResponse.of(user, [])
 
@@ -572,15 +586,9 @@ async def approve_teacher_request(
     return UserResponse.of(user, await defined_roles_of(db, user.id))
 
 
-class AssignTeacherRequest(BaseModel):
+class AssignTeacherRequest(CourseDetails):
     """Make Teacher: the course the role is for, created for the user and
     approved at once."""
-    name: Annotated[str, Field(min_length=1, max_length=200), DisplayText]
-    starts_on: date
-    ends_on: date
-    max_seats: int = Field(..., ge=1)
-    student_limit: int | None = Field(None, ge=1)
-    course_limit: int | None = Field(None, ge=1)
     rate_k: float | None = Field(None, gt=0, lt=1)
 
 
@@ -612,7 +620,7 @@ async def assign_teacher(
     starts_at, ends_at = course_window(body)
     now = utcnow()
     course = Course(
-        name=body.name, teacher_id=user.id, starts_at=starts_at, ends_at=ends_at,
+        name=body.name, description=body.description, url=body.url, teacher_id=user.id, starts_at=starts_at, ends_at=ends_at,
         max_seats=body.max_seats, seats_claimed=0, join_code_hash=None,
         terms_version=get_config().courses.terms_version, terms_accepted_at=now,
         requested_student_limit=body.student_limit, requested_course_limit=body.course_limit,

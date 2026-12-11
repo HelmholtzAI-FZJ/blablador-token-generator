@@ -187,6 +187,13 @@ class RolesConfig(SecurityConfigModel):
     max_roles: int = Field(50, ge=1, le=1000)
 
 
+class RateCategoriesConfig(SecurityConfigModel):
+    """Rate categories the API gateway applies to users, and the internal
+    email domains; both are edited in the admin panel (Rates tab)."""
+    max_categories: int = Field(50, ge=2, le=1000)
+    max_internal_domains: int = Field(200, ge=1, le=10000)
+
+
 class SmtpConfig(SecurityConfigModel):
     """Outgoing mail, used to tell admins about applications without owners."""
     enabled: bool = False
@@ -218,6 +225,8 @@ class NotificationsConfig(SecurityConfigModel):
     warning_days: List[int] = [30, 7, 1]
     # Tokens handled per run before the job stops and continues the next day.
     batch_size: int = Field(200, ge=1, le=1000)
+    # Mail the administrators whenever an account is created.
+    new_user_admin_mail: bool = True
 
     @field_validator("warning_days")
     @classmethod
@@ -358,6 +367,7 @@ class Config(SecurityConfigModel):
     admin: AdminConfig = AdminConfig()
     admin_panel: AdminPanelConfig = AdminPanelConfig()
     roles: RolesConfig = RolesConfig()
+    rate_categories: RateCategoriesConfig = RateCategoriesConfig()
     smtp: SmtpConfig = SmtpConfig()
     notifications: NotificationsConfig = NotificationsConfig()
     courses: CourseConfig = CourseConfig()

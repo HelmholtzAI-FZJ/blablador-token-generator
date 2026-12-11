@@ -877,6 +877,8 @@ async function requestTeacherRole(form) {
         headers: csrfHeaders({'Content-Type': 'application/json'}),
         body: JSON.stringify({
             name: document.getElementById('requestCourseName').value,
+            description: document.getElementById('requestCourseDescription').value,
+            url: document.getElementById('requestCourseUrl').value || null,
             starts_on: document.getElementById('requestCourseStarts').value,
             ends_on: document.getElementById('requestCourseEnds').value,
             max_seats: Number(document.getElementById('requestCourseSeats').value),

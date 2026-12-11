@@ -1,0 +1,233 @@
+"""Rate categories for the API gateway (Rates tab): the categories, the
+internal email domains, and the category set for a user."""
+import logging
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.admin import ADMIN_RATE_LIMIT, lock_admin_actor
+from app.auth import get_current_admin
+from app.config import get_config
+from app.database import get_db
+from app.models import InternalDomain, RateCategory, User
+from app.rate_categories import AUTOMATIC, CATEGORY_NAME_PATTERN, internal_domains, normalize_domain, rate_of
+from app.rate_limit import limiter, user_or_ip
+from app.timeutil import isoformat_utc
+from app.validation import DisplayText, ResourceId
+
+logger = logging.getLogger("token_generator.audit")
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+def _category_name(value: str) -> str:
+    if not CATEGORY_NAME_PATTERN.fullmatch(value):
+        raise ValueError("Category names are 1-32 lowercase letters, digits, '-' or '_', starting with a letter")
+    return value
+
+
+class CategoryResponse(BaseModel):
+    id: str
+    name: str
+    description: str | None = None
+    # internal and external: given by email domain, cannot be renamed or deleted.
+    automatic: bool
+    # Users it was set for by hand.
+    user_count: int
+    created_at: str | None = None
+
+
+class CategoryRequest(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=32)
+    description: Annotated[str, Field(max_length=255), DisplayText] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, value: str | None) -> str | None:
+        return None if value is None else _category_name(value)
+
+
+class DomainsRequest(BaseModel):
+    domains: list[Annotated[str, Field(max_length=260)]] = Field(..., max_length=10000)
+
+
+class DomainsResponse(BaseModel):
+    domains: list[str]
+
+
+class SetRateRequest(BaseModel):
+    # A category name, or None for automatic (internal or external by domain).
+    category: Annotated[str, Field(min_length=1, max_length=32)] | None = None
+
+
+class UserRateResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    rate_category: str
+    rate_automatic: bool
+
+
+async def _commit(db: AsyncSession, failure: str) -> None:
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="A category with this name already exists")
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail=failure)
+
+
+async def _counts(db: AsyncSession) -> dict[str, int]:
+    rows = await db.execute(select(User.rate_category_id, func.count()).where(
+        User.rate_category_id.isnot(None)).group_by(User.rate_category_id))
+    return dict(rows.all())
+
+
+def _response(category: RateCategory, count: int) -> CategoryResponse:
+    return CategoryResponse(id=category.id, name=category.name, description=category.description,
+                            automatic=category.name in AUTOMATIC, user_count=count,
+                            created_at=isoformat_utc(category.created_at))
+
+
+async def _locked_category(db: AsyncSession, category_id: str) -> RateCategory:
+    category = (await db.execute(
+        select(RateCategory).where(RateCategory.id == category_id).with_for_update()
+        .execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if category is None:
+        raise HTTPException(status_code=404, detail="Category not found")
+    return category
+
+
+@router.get("/rate-categories", response_model=list[CategoryResponse])
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def list_categories(request: Request, admin: User = Depends(get_current_admin),
+                          db: AsyncSession = Depends(get_db)):
+    counts = await _counts(db)
+    categories = (await db.execute(select(RateCategory).order_by(RateCategory.name))).scalars().all()
+    return [_response(category, counts.get(category.id, 0)) for category in categories]
+
+
+@router.post("/rate-categories", response_model=CategoryResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def create_category(request: Request, body: CategoryRequest, admin: User = Depends(get_current_admin),
+                          db: AsyncSession = Depends(get_db)):
+    if body.name is None:
+        raise HTTPException(status_code=422, detail="A category needs a name")
+    admin = await lock_admin_actor(db, admin.id, request)
+    limit = get_config().rate_categories.max_categories
+    if await db.scalar(select(func.count()).select_from(RateCategory)) >= limit:
+        raise HTTPException(status_code=400, detail=f"At most {limit} categories (rate_categories.max_categories)")
+    category = RateCategory(name=body.name, description=body.description or None)
+    db.add(category)
+    await _commit(db, "Failed to create the category")
+    logger.info("admin=%s action=create_rate_category category_id=%s name=%s", admin.id, category.id, category.name)
+    return _response(category, 0)
+
+
+@router.patch("/rate-categories/{category_id}", response_model=CategoryResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def update_category(request: Request, category_id: ResourceId, body: CategoryRequest,
+                          admin: User = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
+    admin = await lock_admin_actor(db, admin.id, request)
+    category = await _locked_category(db, category_id)
+    old_name = category.name
+    if body.name is not None and body.name != category.name:
+        if category.name in AUTOMATIC or body.name in AUTOMATIC:
+            raise HTTPException(status_code=400, detail="internal and external cannot be renamed")
+        category.name = body.name
+    if body.description is not None:
+        category.description = body.description or None
+    await _commit(db, "Failed to change the category")
+    logger.info("admin=%s action=update_rate_category category_id=%s old_name=%s name=%s",
+                admin.id, category.id, old_name, category.name)
+    return _response(category, (await _counts(db)).get(category.id, 0))
+
+
+@router.delete("/rate-categories/{category_id}")
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def delete_category(request: Request, category_id: ResourceId, admin: User = Depends(get_current_admin),
+                          db: AsyncSession = Depends(get_db)):
+    admin = await lock_admin_actor(db, admin.id, request)
+    category = await _locked_category(db, category_id)
+    if category.name in AUTOMATIC:
+        raise HTTPException(status_code=400, detail="internal and external cannot be deleted")
+    # Its users go back to automatic (internal or external by domain).
+    reset = await db.execute(update(User).where(User.rate_category_id == category.id).values(rate_category_id=None))
+    await db.delete(category)
+    await _commit(db, "Failed to delete the category")
+    logger.info("admin=%s action=delete_rate_category category_id=%s name=%s users_reset=%d",
+                admin.id, category_id, category.name, reset.rowcount or 0)
+    return {"deleted": True, "users_reset": reset.rowcount or 0}
+
+
+@router.get("/internal-domains", response_model=DomainsResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def list_domains(request: Request, admin: User = Depends(get_current_admin),
+                       db: AsyncSession = Depends(get_db)):
+    return DomainsResponse(domains=sorted(await internal_domains(db)))
+
+
+@router.put("/internal-domains", response_model=DomainsResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def replace_domains(request: Request, body: DomainsRequest, admin: User = Depends(get_current_admin),
+                          db: AsyncSession = Depends(get_db)):
+    try:
+        wanted = {normalize_domain(value) for value in body.domains if value.strip()}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    limit = get_config().rate_categories.max_internal_domains
+    if len(wanted) > limit:
+        raise HTTPException(status_code=400, detail=f"At most {limit} domains (rate_categories.max_internal_domains)")
+    admin = await lock_admin_actor(db, admin.id, request)
+    current = await internal_domains(db)
+    removed, added = current - wanted, wanted - current
+    if removed:
+        await db.execute(delete(InternalDomain).where(InternalDomain.domain.in_(removed)))
+    db.add_all(InternalDomain(domain=domain) for domain in sorted(added))
+    await _commit(db, "Failed to save the internal domains")
+    logger.info("admin=%s action=set_internal_domains added=%s removed=%s",
+                admin.id, ",".join(sorted(added)), ",".join(sorted(removed)))
+    return DomainsResponse(domains=sorted(wanted))
+
+
+@router.get("/rate-overrides", response_model=list[UserRateResponse])
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def list_overrides(request: Request, admin: User = Depends(get_current_admin),
+                         db: AsyncSession = Depends(get_db)):
+    """Users whose category was set by hand."""
+    rows = await db.execute(
+        select(User, RateCategory.name).join(RateCategory, RateCategory.id == User.rate_category_id)
+        .order_by(RateCategory.name, User.email).limit(1000)
+    )
+    return [UserRateResponse(id=user.id, email=user.email, name=user.name, rate_category=name,
+                             rate_automatic=False) for user, name in rows.all()]
+
+
+@router.put("/users/{user_id}/rate-category", response_model=UserRateResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def set_user_category(request: Request, user_id: ResourceId, body: SetRateRequest,
+                            admin: User = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
+    admin = await lock_admin_actor(db, admin.id, request)
+    user = (await db.execute(
+        select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    category = None
+    if body.category is not None:
+        category = (await db.execute(select(RateCategory).where(RateCategory.name == body.category))).scalar_one_or_none()
+        if category is None:
+            raise HTTPException(status_code=400, detail=f"Unknown category: {body.category}")
+    user.rate_category_id = category.id if category else None
+    await _commit(db, "Failed to set the category")
+    rate = rate_of(user, await internal_domains(db), category.name if category else None)
+    logger.info("admin=%s action=set_rate_category user_id=%s category=%s",
+                admin.id, user.id, category.name if category else "automatic")
+    return UserRateResponse(id=user.id, email=user.email, name=user.name,
+                            rate_category=rate.category, rate_automatic=rate.automatic)

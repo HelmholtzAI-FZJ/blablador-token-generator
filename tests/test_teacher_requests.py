@@ -151,6 +151,8 @@ def test_make_teacher_needs_a_course_and_ends_like_a_request(client, admin, mail
     user = Session(client)
     assert admin.patch(f"/api/admin/users/{user.user_id}", json={"is_teacher": True}).status_code == 400
     assert admin.post(f"/api/admin/users/{user.user_id}/teacher", json={"name": "x"}).status_code == 422
+    no_description = admin.post(f"/api/admin/users/{user.user_id}/teacher", json=course_body(description=""))
+    assert no_description.status_code == 422
     made = admin.post(f"/api/admin/users/{user.user_id}/teacher", json=course_body(student_limit=5, rate_k=0.5))
     assert made.status_code == 200, made.text
     course = client.portal.call(fetch, select(Course).where(Course.teacher_id == user.user_id))[0]
@@ -235,16 +237,16 @@ def test_end_of_role_is_shown_on_the_dashboard(client, admin, mailbox):
 
 
 
-def test_every_page_links_the_documentation(client, admin, monkeypatch):
+def test_signed_in_pages_link_the_documentation_but_not_the_login_page(client, admin, monkeypatch):
     docs = get_config().app.docs_url
     assert docs.startswith("https://")
     for path in ("/dashboard", "/admin/tokens"):
         assert f'href="{docs}"' in admin.get(path).text
     client.cookies.clear()
-    assert f'href="{docs}"' in client.get("/").text
+    assert "Documentation" not in client.get("/").text
     from app import main
     monkeypatch.setitem(main.templates.env.globals, "docs_url", "")
-    assert "Documentation" not in client.get("/").text
+    assert "Documentation" not in admin.get("/dashboard").text
 
 
 def test_docs_url_must_be_https():
