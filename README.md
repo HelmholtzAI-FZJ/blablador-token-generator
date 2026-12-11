@@ -4,7 +4,7 @@
 [![Documentation](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/actions/workflows/docs.yml/badge.svg)](https://helmholtzai-fzj.github.io/blablador-token-generator/)
 
 The Token Generator issues the API tokens people use to call
-[Blablador](https://helmholtz-blablador.fz-juelich.de), the LLM service of
+[Blablador](https://blablador.fz-juelich.de), the LLM service of
 Helmholtz AI at Forschungszentrum Jülich. People sign in with JSC Login
 (Unity-IDM, OAuth 2.0), create personal tokens on a dashboard, and the Blablador
 API gateway checks each presented token with this service.

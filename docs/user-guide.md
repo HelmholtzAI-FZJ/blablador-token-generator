@@ -48,7 +48,7 @@ Send the token as a bearer credential, the way OpenAI-compatible clients send
 an API key:
 
 ```bash
-curl https://<blablador-api>/v1/models \
+curl https://api.blablador.fz-juelich.de/v1/models \
      -H "Authorization: Bearer $BLABLADOR_TOKEN"
 ```
 
@@ -79,6 +79,9 @@ There is a limit on how many tokens one account can hold (100 by default,
 counting revoked and expired ones). Delete revoked tokens you no longer need.
 
 ## Courses
+
+New to teaching with Blablador? Start with [Teaching a course](teaching.md),
+which also has a handout for your students.
 
 To run a course, describe it under **Teaching a course?** on the dashboard:
 its name, first and last day, seats and the quota you need, then accept the
