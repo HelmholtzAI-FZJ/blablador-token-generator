@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.9.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.8.0...v1.9.0) (2026-12-11)
+
+
+### Added
+
+* rate categories per user, course descriptions and new-account mail ([#77](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/77)) ([409b6a1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/409b6a11da190665eedf6afee885d300c32c6c4b))
+
 ## [1.8.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.7.1...v1.8.0) (2026-12-10)
 
 
