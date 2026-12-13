@@ -217,6 +217,7 @@ config:
     trust_provider_emails: false
     request_timeout_seconds: 10.0
     max_response_bytes: 65536
+    max_linked_logins: 5
   login:
     name: JSC Login
     description: Authenticate with JSC Login

@@ -840,7 +840,31 @@ async function revokeAllCredentials() {
     }
 }
 
+async function linkLogin() {
+    try {
+        const response = await fetch('/account/logins/link', {method: 'POST', headers: csrfHeaders()});
+        if (!response.ok) throw new Error('Link failed');
+        window.location.href = (await response.json()).url;
+    } catch {
+        alert('Linking could not be started. Please retry.');
+    }
+}
+
+async function unlinkLogin(loginId, email) {
+    if (!confirm(`Unlink the login with ${email}? It will no longer open this account, and your other sessions end.`)) return;
+    const response = await fetch(`/account/logins/${encodeURIComponent(loginId)}`, {
+        method: 'DELETE', headers: csrfHeaders(),
+    });
+    if (!response.ok) {
+        alert('The login could not be unlinked. Please retry.');
+        return;
+    }
+    window.location.reload();
+}
+
 registerActions({
+    'link-login': () => linkLogin(),
+    'unlink-login': (el) => unlinkLogin(el.dataset.id, el.dataset.email),
     'toggle-token-view': () => toggleTokenView(),
     'copy-token': () => copyToken(),
     'copy-token-curl': (el) => copyText(curlTest(document.getElementById('newTokenValue').textContent), el),

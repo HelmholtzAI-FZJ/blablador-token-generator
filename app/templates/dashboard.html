@@ -164,6 +164,9 @@
             <div class="tab" role="tab" data-action="switch-tab" data-tab="courses">My courses</div>
             {% endif %}
             <div class="tab" role="tab" data-action="switch-tab" data-tab="applications">Applications</div>
+            {% if can_link_logins and not user.is_course_user %}
+            <div class="tab" role="tab" data-action="switch-tab" data-tab="logins">Logins</div>
+            {% endif %}
         </div>
 
         <div id="tokens-tab" class="tab-content active">
@@ -456,6 +459,36 @@ curl {{ api_url }}/api/v1/user \
             {% endif %}
         </div>
         </div>
+
+        {% if can_link_logins and not user.is_course_user %}
+        <div id="logins-tab" class="tab-content">
+        <div class="card" id="loginsCard">
+            <h2>Linked logins</h2>
+            <p class="muted">Sign in through {{ login_name }} with several identities, for example your institution and ORCID? Link them here and each one opens this account, with the same tokens, courses and applications. To link one, sign in again with the other identity when asked. Your name and email come from the login you used to create this account.</p>
+            {% if linked_logins %}
+            <table>
+                <thead>
+                    <tr><th>Email at the login</th><th>Linked</th><th></th></tr>
+                </thead>
+                <tbody>
+                    {% for login in linked_logins %}
+                    <tr>
+                        <td>{{ login.email }}</td>
+                        <td class="datetime" data-utc="{{ login.created_at|utc_iso }}"></td>
+                        <td><button class="btn btn-danger btn-small" data-action="unlink-login" data-id="{{ login.id }}" data-email="{{ login.email }}">Unlink</button></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p class="empty">No linked logins.</p>
+            {% endif %}
+            {% if linked_logins | length < max_linked_logins %}
+            <button class="btn" data-action="link-login">Link another login</button>
+            {% endif %}
+        </div>
+        </div>
+        {% endif %}
     </div>
     
     <script src="/static/common.js"></script>

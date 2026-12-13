@@ -212,6 +212,11 @@
               "maximum": 1048576,
               "minimum": 1024,
               "type": "integer"
+            },
+            "max_linked_logins": {
+              "maximum": 20,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           "type": "object"

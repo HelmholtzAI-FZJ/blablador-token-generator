@@ -12,7 +12,7 @@ from app.roles import access_from, is_administrator, roles_of
 from app.config import get_config
 from app.tombstones import (
     email_reference, identity_reference, lift_deletions_for_email, lift_deletions_for_subject,
-    lift_oauth_deletions_for_email, record_deletion,
+    lift_oauth_deletions_for_email, record_deletion, record_linked_deletions,
 )
 from app.auth import (
     get_current_admin, get_current_user, hash_password_async, invalidate_sessions, normalize_email,
@@ -701,6 +701,7 @@ async def delete_user(
 
     # Tombstone so the account isn't resurrected by logging in again
     record_deletion(db, user)
+    await record_linked_deletions(db, user)
     orphaned = await orphan_applications_left_by(db, user)
     await close_courses_of(db, user, TEACHER_DELETED)
     identity = identity_reference(user=user)

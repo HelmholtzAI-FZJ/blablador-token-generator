@@ -79,6 +79,9 @@ class OAuthConfig(SecurityConfigModel):
     trust_provider_emails: bool = False
     request_timeout_seconds: float = Field(10.0, gt=0, le=60)
     max_response_bytes: int = Field(65536, ge=1024, le=1048576)
+    # Further provider logins a user may link to their account; 0 disables
+    # linking.
+    max_linked_logins: int = Field(5, ge=0, le=20)
 
 
 class TokenConfig(SecurityConfigModel):

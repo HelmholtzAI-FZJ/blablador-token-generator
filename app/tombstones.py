@@ -15,7 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_config
-from app.models import DeletedUser, User
+from app.models import DeletedUser, LinkedLogin, User
 
 
 def _identifier_hash(kind: str, value: str) -> str:
@@ -52,6 +52,14 @@ def record_deletion(db: AsyncSession, user: User) -> None:
         unity_id_hash=_subject_hash(user.unity_id) if user.unity_id else None,
         email_hash=_email_hash(user.email),
     ))
+
+
+async def record_linked_deletions(db: AsyncSession, user: User) -> None:
+    """Deleting an account also keeps its linked logins out; they would
+    otherwise sign in again as new accounts."""
+    linked = await db.execute(select(LinkedLogin.subject).where(LinkedLogin.user_id == user.id))
+    for subject in linked.scalars():
+        db.add(DeletedUser(unity_id_hash=_subject_hash(subject), email_hash=_email_hash(user.email)))
 
 
 async def is_subject_deleted(db: AsyncSession, unity_id: str) -> bool:

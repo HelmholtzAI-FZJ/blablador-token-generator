@@ -65,6 +65,9 @@ oauth:
   trust_provider_emails: false
   request_timeout_seconds: 10.0
   max_response_bytes: 65536
+  # Further logins (other identities at the provider) a user may link to
+  # their account; 0 disables linking.
+  max_linked_logins: 5
 
 # Display name for the login button
 login:
