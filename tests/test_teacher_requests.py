@@ -285,3 +285,12 @@ def test_dates_are_iso_everywhere():
         assert ".toLocaleString()" not in text.replace("Number(value).toLocaleString()", ""), script.name
     for template in (root / "templates").glob("*.html"):
         assert 'type="date"' not in template.read_text(), template.name
+
+
+def test_pending_requests_are_listed_first(client, admin):
+    requester = Session(client)
+    request_role(requester)
+    newer = Session(client)
+    users = admin.get("/api/admin/users", params={"page_size": 100}).json()
+    ours = {requester.user_id, newer.user_id}
+    assert [u["id"] for u in users if u["id"] in ours] == [requester.user_id, newer.user_id]

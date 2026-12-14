@@ -313,7 +313,7 @@ async def list_users(
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Accounts, newest first; q matches part of the email, name or OAuth
+    """Accounts with a pending teacher request first, then newest first; q matches part of the email, name or OAuth
     subject, ignoring case."""
     offset = (page - 1) * page_size
     query = select(User).options(selectinload(User.roles), selectinload(User.rate_category))
@@ -326,7 +326,7 @@ async def list_users(
         ))
     result = await db.execute(
         query
-        .order_by(User.created_at.desc(), User.id.desc())
+        .order_by(User.teacher_requested_at.is_(None), User.created_at.desc(), User.id.desc())
         .offset(offset)
         .limit(page_size + 1)
     )
@@ -930,7 +930,10 @@ async def list_courses(
         query = query.where(Course.quota_status == quota_status)
     courses = (await db.execute(
         query
-        .order_by(Course.ends_at.desc(), Course.id)
+        .order_by(
+            Course.quota_status.not_in([QUOTA_PENDING, QUOTA_TEACHER_REQUEST]),
+            Course.ends_at.desc(), Course.id,
+        )
         .offset((page - 1) * page_size).limit(page_size + 1)
     )).scalars().all()
     response.headers["X-Has-More"] = "true" if len(courses) > page_size else "false"
