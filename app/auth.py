@@ -21,7 +21,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.config import get_config
 from app.cookies import SESSION_COOKIE
 from app.database import get_db
-from app.models import User, RevokedJWT
+from app.models import LinkedLogin, User, RevokedJWT
 from app.roles import is_administrator
 from app.timeutil import utcnow
 from app.tombstones import is_subject_deleted, is_user_deleted
@@ -437,10 +437,18 @@ async def _provider_json(
 PROFILE_FIELD_MAX = 255
 
 
+async def user_for_linked_login(db: AsyncSession, subject: str) -> User | None:
+    result = await db.execute(
+        select(User).join(LinkedLogin, LinkedLogin.user_id == User.id).where(LinkedLogin.subject == subject)
+    )
+    return result.scalar_one_or_none()
+
+
 async def get_or_create_user(userinfo: dict, db: AsyncSession) -> User:
     """Find or create the account for an OAuth identity.
 
-    The subject ("sub") is the only identifier. The asserted email is
+    The subject ("sub") is the only identifier: the account's own, or one
+    its holder linked (see LinkedLogin). The asserted email is
     profile data: it never links to, blocks or takes over another account.
     Configured administrative grants apply only when creating an account.
     """
@@ -469,6 +477,12 @@ async def get_or_create_user(userinfo: dict, db: AsyncSession) -> User:
 
     result = await db.execute(select(User).where(User.unity_id == unity_id))
     user = result.scalar_one_or_none()
+
+    if user is None:
+        linked = await user_for_linked_login(db, unity_id)
+        if linked is not None:
+            # The profile follows the account's own login only.
+            return linked
 
     if user is None:
         admin_emails = {normalize_email(e) for e in config.admin.admin_emails}

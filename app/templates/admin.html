@@ -140,6 +140,7 @@
             <div class="tab" data-action="switch-tab" data-tab="rates">Rates</div>
             <div class="tab" data-action="switch-tab" data-tab="courses">Courses</div>
             <div class="tab" data-action="switch-tab" data-tab="applications">Applications</div>
+            <div class="tab" data-action="switch-tab" data-tab="email">Email</div>
         </div>
 
         <div id="tokens-tab" class="tab-content active">
@@ -393,6 +394,19 @@
                         <tr><td colspan="6" class="empty">Loading...</td></tr>
                     </tbody>
                 </table>
+            </div>
+        </div>
+
+        <div id="email-tab" class="tab-content">
+            <div class="card">
+                <h3>Email I receive</h3>
+                <p>The mail sent to administrators, by kind. Untick a kind to stop receiving it; it still goes to the other administrators who want it. This applies to {{ user.email }}, also when it is listed in the configuration's admin emails.</p>
+                {% if not smtp_enabled %}<p class="muted">Mail is turned off on this instance (smtp.enabled), so nothing is sent at the moment.</p>{% endif %}
+                <form id="mailPreferencesForm">
+                    <div id="mailPreferencesChoices"><p class="empty">Loading...</p></div>
+                    <button type="submit" class="btn btn-success" style="margin-top: 1rem;">Save</button>
+                    <span id="mailPreferencesStatus" class="muted" role="status" style="margin-left: 0.5rem;"></span>
+                </form>
             </div>
         </div>
 

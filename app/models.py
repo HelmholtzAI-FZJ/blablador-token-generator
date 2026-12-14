@@ -114,6 +114,45 @@ class User(Base):
         "Role", secondary=user_roles, back_populates="users", passive_deletes=True, lazy="raise",
         order_by="Role.name",
     )
+    linked_logins: Mapped[list["LinkedLogin"]] = relationship(
+        "LinkedLogin", back_populates="user", passive_deletes=True, lazy="raise",
+        order_by="LinkedLogin.created_at",
+    )
+
+
+class AdminMailOptOut(Base):
+    """A kind of administrator mail (app.admin_mail) this account does not
+    want; every other kind is sent."""
+
+    __tablename__ = "admin_mail_opt_outs"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    category: Mapped[str] = mapped_column(String(40), primary_key=True)
+
+
+class LinkedLogin(Base):
+    """A further identity-provider subject that signs in to the account.
+
+    Added only by the account holder, who proves control of both: signed in
+    to the account, they complete a fresh sign-in with the other identity.
+    An email address never links identities.
+    """
+
+    __tablename__ = "linked_logins"
+    __table_args__ = (UniqueConstraint("subject", name="uq_linked_logins_subject"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    subject: Mapped[str] = mapped_column(String(255))
+    # The identity's email when linked, to tell the logins apart.
+    email: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    user: Mapped["User"] = relationship("User", back_populates="linked_logins")
 
 
 class Application(Base):

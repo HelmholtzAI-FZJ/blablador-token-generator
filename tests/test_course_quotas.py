@@ -1,6 +1,8 @@
 """Course quotas: teachers request them, administrators approve, change or
 reject them, students get tokens only once approved, and validation reports
 the approved policy and quota."""
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import select
 
@@ -222,3 +224,15 @@ def test_courses_from_before_quotas_count_as_approved(client, teacher):
     assert stored.quota_status == "approved"
     listed = [c for c in teacher.get("/courses").json() if c["id"] == course_id][0]
     assert listed["quota_approved"] is True
+
+
+def test_pending_quotas_are_listed_first(client, admin, course):
+    later = Session(client, teacher=True).post("/courses", json=course_body(
+        name="Later course", ends_on=(course_tests.today() + timedelta(days=20)).isoformat(),
+        student_limit=1000, course_limit=2000))
+    assert later.status_code == 200, later.text
+    approved = admin.post(f"/api/admin/courses/{later.json()['id']}/quota/approve", json={})
+    assert approved.status_code == 200, approved.text
+    listed = admin.get("/api/admin/courses", params={"page_size": 100}).json()
+    ours = {course["id"], later.json()["id"]}
+    assert [c["id"] for c in listed if c["id"] in ours] == [course["id"], later.json()["id"]]

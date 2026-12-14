@@ -39,7 +39,8 @@ from app.access_log import AccessLogMiddleware
 from app.clients import loggable_address
 from app.models import Application, User, Token
 from app.roles import can_teach, is_administrator, role_names
-from app.tombstones import identity_reference, record_deletion
+from app.linked_logins import link_login, linked_logins_of, unlink_login
+from app.tombstones import identity_reference, record_deletion, record_linked_deletions
 from app.memberships import (
     application_query_for, claim_invitations, notify_orphaned, orphan_applications_left_by, orphaned_query,
 )
@@ -55,13 +56,13 @@ from app.courses import (
     requested_course,
 )
 from app.api.tokens import TOKEN_DESCRIPTION_MAX_LENGTH, TOKEN_NAME_MAX_LENGTH, manageable_by
-from app.validation import without_unsafe_characters
+from app.validation import ResourceId, without_unsafe_characters
 from app.rate_limit import limiter, RATE_LIMITS, run_storage, user_or_ip
 from app.logging_config import configure_logging
 from app.body_limit import BodySizeLimitMiddleware
 from app.timeutil import isoformat_utc
 from app.cookies import (
-    COURSE_JOIN_COOKIE, CSRF_COOKIE, OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, SESSION_COOKIE,
+    COURSE_JOIN_COOKIE, CSRF_COOKIE, OAUTH_LINK_COOKIE, OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, SESSION_COOKIE,
     KEY_REQUEST_COOKIE, TOKEN_PREFILL_COOKIE, delete_cookie, set_cookie,
 )
 
@@ -245,7 +246,7 @@ if config.app.access_log:
     app.add_middleware(AccessLogMiddleware)
 
 
-def get_oauth_login_url(state: str, code_challenge: str) -> str:
+def get_oauth_login_url(state: str, code_challenge: str, prompt: str | None = None) -> str:
     params = {
         "response_type": "code",
         "client_id": config.oauth.client_id,
@@ -255,6 +256,8 @@ def get_oauth_login_url(state: str, code_challenge: str) -> str:
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
     }
+    if prompt:
+        params["prompt"] = prompt
     return f"{config.oauth.authorize_url}?{urlencode(params)}"
 
 
@@ -390,6 +393,7 @@ def oauth_failure(request: Request, status_code: int, message: str) -> HTMLRespo
     response = error_page(request, status_code, message)
     delete_cookie(response, OAUTH_STATE_COOKIE)
     delete_cookie(response, OAUTH_VERIFIER_COOKIE)
+    delete_cookie(response, OAUTH_LINK_COOKIE)
     return response
 
 
@@ -405,6 +409,62 @@ async def login(request: Request):
     response = RedirectResponse(get_oauth_login_url(state, pkce_challenge(verifier)))
     set_cookie(response, OAUTH_STATE_COOKIE, state, max_age=300)
     set_cookie(response, OAUTH_VERIFIER_COOKIE, verifier, max_age=300)
+    delete_cookie(response, OAUTH_LINK_COOKIE)
+    return response
+
+
+@app.post("/account/logins/link")
+@limiter.limit(RATE_LIMITS.session, key_func=user_or_ip)
+async def start_linking_login(request: Request, user: User = Depends(get_current_user)):
+    """Start a sign-in with another identity, to link it to this account.
+    Returns the provider URL; the page navigates there."""
+    if not oauth_enabled() or config.oauth.max_linked_logins == 0:
+        raise HTTPException(status_code=404, detail="Linking logins is not enabled")
+    state = _secrets.token_hex(16)
+    verifier = new_pkce_verifier()
+    # prompt=login: the provider should ask again rather than reuse the
+    # identity it is signed in with.
+    response = JSONResponse({"url": get_oauth_login_url(state, pkce_challenge(verifier), prompt="login")})
+    set_cookie(response, OAUTH_STATE_COOKIE, state, max_age=300)
+    set_cookie(response, OAUTH_VERIFIER_COOKIE, verifier, max_age=300)
+    set_cookie(response, OAUTH_LINK_COOKIE, user.id, max_age=300)
+    return response
+
+
+@app.delete("/account/logins/{login_id}")
+@limiter.limit(RATE_LIMITS.session, key_func=user_or_ip)
+async def remove_linked_login(
+    request: Request,
+    login_id: ResourceId,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    user = await unlink_login(db, user, login_id)
+    # Every session ended; this one continues with a fresh cookie.
+    administrator = await is_administrator(db, user)
+    response = JSONResponse({"detail": "Login unlinked"})
+    set_cookie(response, SESSION_COOKIE, create_session_token(user, administrator),
+               max_age=session_lifetime_seconds(user, administrator))
+    return response
+
+
+async def finish_linking_login(request: Request, code: str, verifier: str, db: AsyncSession):
+    try:
+        user = await get_current_user(request, db)
+    except HTTPException:
+        return oauth_failure(request, 401, "Your session ended before the login was linked. Sign in and try again.")
+    if not secure_equals(user.id, request.cookies.get(OAUTH_LINK_COOKIE, "")):
+        return oauth_failure(request, 400, "This link attempt was started in another session. Please try again.")
+    try:
+        userinfo = await get_unity_userinfo(code, verifier)
+        await link_login(db, user, userinfo)
+    except HTTPException as exc:
+        message = exc.detail if exc.status_code in (403, 409, 503) else "The login could not be linked. Please try again."
+        return oauth_failure(request, exc.status_code, message)
+    response = RedirectResponse(url="/dashboard#logins", status_code=303)
+    delete_cookie(response, OAUTH_STATE_COOKIE)
+    delete_cookie(response, OAUTH_VERIFIER_COOKIE)
+    delete_cookie(response, OAUTH_LINK_COOKIE)
     return response
 
 
@@ -426,6 +486,9 @@ async def openid_callback(request: Request, code: str | None = None, state: str 
 
     if not code:
         return oauth_failure(request, 400, "The identity provider did not return an authorization code. Please sign in again.")
+
+    if request.cookies.get(OAUTH_LINK_COOKIE):
+        return await finish_linking_login(request, code, verifier, db)
 
     try:
         userinfo = await get_unity_userinfo(code, verifier)
@@ -495,6 +558,9 @@ async def dashboard(
             "token_prefill": prefilled,
             "same_name_tokens": same_name,
             "teacher_request_course": requested,
+            "linked_logins": await linked_logins_of(db, user),
+            "can_link_logins": oauth_enabled() and config.oauth.max_linked_logins > 0,
+            "max_linked_logins": config.oauth.max_linked_logins,
             "teacher_request_last_day": (requested.ends_at - timedelta(days=1)).date() if requested else None,
         }
     )
@@ -549,6 +615,7 @@ async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, t
         "login_name": config.login.name,
         "local_enabled": config.local.enabled,
         "teacher_role_grace_days": config.courses.teacher_role_grace_days,
+        "smtp_enabled": config.smtp.enabled,
         "courses_enabled": config.courses.enabled,
     })
 
@@ -671,6 +738,7 @@ async def delete_my_account(
     tokens = result.scalars().all()
     # 2. Write tombstone (blocks OAuth resurrection)
     record_deletion(db, user)
+    await record_linked_deletions(db, user)
     orphaned = await orphan_applications_left_by(db, user)
     await close_courses_of(db, user, TEACHER_DELETED)
 

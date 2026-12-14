@@ -109,9 +109,15 @@ The identity provider. Leave `client_id` empty to disable OAuth sign-in.
 | `trust_provider_emails` | `false` | Treat the provider's email as verified even without `email_verified: true`. Only if the provider guarantees it. |
 | `request_timeout_seconds` | `10` | Overall deadline for the token and user-info calls, up to 60. |
 | `max_response_bytes` | `65536` | Largest accepted provider response. |
+| `max_linked_logins` | `5` | Further logins a user may link to their account (see below), up to 20; `0` disables linking. |
 
 Accounts are identified by the provider's subject (`sub`) only; the email is
-profile data and never links or takes over another account.
+profile data and never links or takes over another account. A person who
+signs in through several identities (for example their institution and
+ORCID) can link them on the dashboard: signed in to the account, they sign in
+again with the other identity, which proves they control both. A linked
+login then opens the same account; the profile follows the account's own
+login.
 
 ## `login`
 

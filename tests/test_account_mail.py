@@ -72,3 +72,18 @@ def test_admin_created_user_mails_the_admins(mailbox):
     messages = [m for m in mailbox if "made@example.com" in m["subject"]]
     assert len(messages) == 1
     assert "by the administrator" in messages[0]["body"]
+
+
+@pytest.mark.asyncio
+async def test_an_admin_who_opted_out_gets_no_new_user_mail(test_db, mailbox):
+    from app.models import AdminMailOptOut
+    boss = User(email="boss@example.com", name="Boss", is_admin=True, unity_id="boss")
+    test_db.add(boss)
+    await test_db.flush()
+    test_db.add(AdminMailOptOut(user_id=boss.id, category="new_user"))
+    await test_db.commit()
+    await auth.get_or_create_user(profile("quiet-sub", "quiet@example.com"), test_db)
+    await mailer.drain_mail()
+    assert len(mailbox) == 1
+    assert "ops@example.org" in mailbox[0]["to"]
+    assert "boss@example.com" not in mailbox[0]["to"]

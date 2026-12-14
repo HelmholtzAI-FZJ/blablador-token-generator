@@ -135,7 +135,7 @@ def test_notify_by_mail_off_sends_nothing(client, admin, mailbox, monkeypatch):
 
 
 def test_recipient_lookup_failure_never_fails_the_request(client, admin, mailbox, monkeypatch):
-    async def failing(db):
+    async def failing(db, category):
         raise RuntimeError("boom")
 
     monkeypatch.setattr("app.course_mail.admin_recipients", failing)

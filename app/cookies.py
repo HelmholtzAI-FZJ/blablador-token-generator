@@ -25,6 +25,8 @@ COURSE_JOIN_COOKIE = cookie_name("course_join")
 TOKEN_PREFILL_COOKIE = cookie_name("token_prefill")
 # An app's key request (/key-requests/{code}) opened before signing in.
 KEY_REQUEST_COOKIE = cookie_name("key_request")
+# Marks a sign-in started to link a further login to the signed-in account.
+OAUTH_LINK_COOKIE = cookie_name("oauth_link")
 
 
 def set_cookie(response: Response, name: str, value: str, max_age: int | None = None) -> None:
