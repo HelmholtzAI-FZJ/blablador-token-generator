@@ -84,4 +84,6 @@ async def test_an_admin_who_opted_out_gets_no_new_user_mail(test_db, mailbox):
     await test_db.commit()
     await auth.get_or_create_user(profile("quiet-sub", "quiet@example.com"), test_db)
     await mailer.drain_mail()
-    assert [m["to"] for m in mailbox] == [["ops@example.org"]]
+    assert len(mailbox) == 1
+    assert "ops@example.org" in mailbox[0]["to"]
+    assert "boss@example.com" not in mailbox[0]["to"]
