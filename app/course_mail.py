@@ -4,6 +4,7 @@ the background; a failed send is logged and never fails the request."""
 import logging
 from datetime import datetime, timedelta
 
+from app import admin_mail
 from app.config import get_config
 from app.courses import QUOTA_APPROVED
 from app.mailer import run_later, send_mail_later
@@ -40,7 +41,7 @@ def _sign(body: str) -> str:
     return f"{body}Kind regards,\n{get_config().app.name}\n"
 
 
-async def _notify_admins(subject: str, body: str) -> None:
+async def _notify_admins(category: str, subject: str, body: str) -> None:
     """Look up the admin recipients and mail them. Runs in a task with its own
     session, so a lookup or send failure is logged and never fails the request."""
     if not _enabled():
@@ -48,7 +49,7 @@ async def _notify_admins(subject: str, body: str) -> None:
     from app import database
     try:
         async with database.async_session_maker() as db:
-            recipients = await admin_recipients(db)
+            recipients = await admin_recipients(db, category)
     except Exception:
         logger.error("action=course_mail_recipients_failed", exc_info=True)
         return
@@ -66,6 +67,7 @@ def _day(moment: datetime) -> str:
 
 def teacher_role_requested(user: User, course: Course) -> None:
     run_later(_notify_admins(
+        admin_mail.TEACHER_REQUESTS,
         "teacher role requested",
         f"{user.name} <{user.email}> asks for the teacher role, to run the course \"{course.name}\".\n\n"
         f"{_about(course)}Dates: {_dates(course)}\nSeats: {course.max_seats}\n"
@@ -92,6 +94,7 @@ def teacher_role_given(user: User, course: Course, until: datetime, *, requested
 def teacher_assigned(user: User, course: Course, admin: User, until: datetime) -> None:
     """Tell the administrators that one of them made someone a teacher."""
     run_later(_notify_admins(
+        admin_mail.TEACHERS_ASSIGNED,
         f"new course \"{course.name}\"",
         f"{admin.name} <{admin.email}> made {user.name} <{user.email}> a teacher "
         f"for the course \"{course.name}\".\n\n"
@@ -137,6 +140,7 @@ def course_quota_requested(course: Course, teacher: User, *, new: bool) -> None:
     action = ("Students get tokens only once you approve its quota; approve or reject it"
               if pending else "Its quota applied at once (no approval needed); review it")
     run_later(_notify_admins(
+        admin_mail.COURSE_QUOTAS,
         f"{what} \"{course.name}\"",
         f"{teacher.name} <{teacher.email}> "
         f"{'created the course' if new else 'asks for a quota for the course'} \"{course.name}\".\n\n"

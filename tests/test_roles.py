@@ -202,7 +202,7 @@ def test_role_admins_receive_administrator_mail(client, admin):
     async def recipients():
         from app import database
         async with database.async_session_maker() as db:
-            return await admin_recipients(db)
+            return await admin_recipients(db, "new_user")
     assert email in client.portal.call(recipients)
 
 

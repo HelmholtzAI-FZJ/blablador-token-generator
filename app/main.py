@@ -615,6 +615,7 @@ async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, t
         "login_name": config.login.name,
         "local_enabled": config.local.enabled,
         "teacher_role_grace_days": config.courses.teacher_role_grace_days,
+        "smtp_enabled": config.smtp.enabled,
         "courses_enabled": config.courses.enabled,
     })
 

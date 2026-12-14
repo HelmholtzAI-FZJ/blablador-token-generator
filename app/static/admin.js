@@ -45,7 +45,43 @@ function switchTab(tab) {
     if (tabName === 'applications') {
         loadApplications();
     }
+    if (tabName === 'email') {
+        loadMailPreferences();
+    }
 }
+
+async function loadMailPreferences() {
+    const box = document.getElementById('mailPreferencesChoices');
+    document.getElementById('mailPreferencesStatus').textContent = '';
+    try {
+        const response = await fetch('/api/admin/mail-preferences');
+        if (!response.ok) throw new Error('Loading failed');
+        const preferences = await response.json();
+        box.innerHTML = preferences.map(p => `
+            <label style="display: block; margin: 0.4rem 0;">
+                <input type="checkbox" name="mailCategory" value="${escapeHtml(p.category)}" ${p.enabled ? 'checked' : ''}>
+                ${escapeHtml(p.label)}
+            </label>`).join('');
+    } catch (e) {
+        box.innerHTML = '<p class="empty">Failed to load email preferences</p>';
+    }
+}
+
+document.getElementById('mailPreferencesForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const status = document.getElementById('mailPreferencesStatus');
+    const enabled = [...document.querySelectorAll('input[name="mailCategory"]:checked')].map(el => el.value);
+    try {
+        const response = await fetch('/api/admin/mail-preferences', {
+            method: 'PUT',
+            headers: csrfHeaders({'Content-Type': 'application/json'}),
+            body: JSON.stringify({enabled}),
+        });
+        status.textContent = response.ok ? 'Saved' : 'Failed to save: ' + await errorMessage(response);
+    } catch (e) {
+        status.textContent = 'Failed to save: ' + e.message;
+    }
+});
 
 // Confirmations name the account by what identifies it: the OAuth subject
 // (a provider email may be unverified and shared) or the local email.

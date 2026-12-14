@@ -6,7 +6,7 @@ from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import joinedload, selectinload
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 from app.database import get_db, lock_user_for_update
-from app.models import Application, ApplicationMember, Course, CourseInvitation, ROLE_OWNER, Role, User, Token, user_roles
+from app.models import AdminMailOptOut, Application, ApplicationMember, Course, CourseInvitation, ROLE_OWNER, Role, User, Token, user_roles
 from app.rate_categories import internal_domains, rate_of
 from app.roles import access_from, is_administrator, roles_of
 from app.config import get_config
@@ -18,7 +18,7 @@ from app.auth import (
     get_current_admin, get_current_user, hash_password_async, invalidate_sessions, normalize_email,
     validate_password_strength,
 )
-from app import account_mail, course_mail
+from app import account_mail, admin_mail, course_mail
 from app.api.applications import delete_application_and_tokens
 from app.api.courses import CourseDetails, course_window
 from app.courses import (
@@ -1188,3 +1188,58 @@ async def list_course_seats(
         raise HTTPException(status_code=404, detail="Course not found")
     logger.info("admin=%s action=list_course_seats course_id=%s", admin.id, course.id)
     return await course_seats(db, course)
+
+
+class MailPreference(BaseModel):
+    category: str
+    label: str
+    enabled: bool
+
+
+class MailPreferencesUpdate(BaseModel):
+    enabled: list[str] = Field(max_length=len(admin_mail.CATEGORIES))
+
+    @field_validator("enabled")
+    @classmethod
+    def _known(cls, value: list[str]) -> list[str]:
+        unknown = set(value) - set(admin_mail.CATEGORIES)
+        if unknown:
+            raise ValueError(f"Unknown mail categories: {', '.join(sorted(unknown))}")
+        return value
+
+
+async def _mail_preferences(db: AsyncSession, user_id: str) -> list[MailPreference]:
+    opted_out = set((await db.execute(
+        select(AdminMailOptOut.category).where(AdminMailOptOut.user_id == user_id)
+    )).scalars().all())
+    return [MailPreference(category=key, label=label, enabled=key not in opted_out)
+            for key, label in admin_mail.CATEGORIES.items()]
+
+
+@router.get("/mail-preferences", response_model=list[MailPreference])
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def get_mail_preferences(
+    request: Request,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The kinds of administrator mail, and whether the signed-in admin receives each."""
+    return await _mail_preferences(db, admin.id)
+
+
+@router.put("/mail-preferences", response_model=list[MailPreference])
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def set_mail_preferences(
+    request: Request,
+    body: MailPreferencesUpdate,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Receive only the listed kinds of administrator mail."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    await db.execute(delete(AdminMailOptOut).where(AdminMailOptOut.user_id == admin.id))
+    db.add_all(AdminMailOptOut(user_id=admin.id, category=key)
+               for key in admin_mail.CATEGORIES if key not in body.enabled)
+    await db.commit()
+    logger.info("user=%s action=admin_mail_preferences enabled=%s", admin.id, ",".join(sorted(body.enabled)))
+    return await _mail_preferences(db, admin.id)

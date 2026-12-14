@@ -129,6 +129,25 @@ quota can also be rejected, with a reason the teacher sees. A course waiting
 for its teacher-role request shows **Review request**, which approves or
 denies the request itself.
 
+## Email tab
+
+Each administrator chooses which kinds of administrator mail they receive;
+all are on until unticked:
+
+| Kind | Sent when |
+| --- | --- |
+| New accounts | An account is created, by a first sign-in or by an administrator (`notifications.new_user_admin_mail`). |
+| Teacher role requests | A user asks for the teacher role (`courses.notify_by_mail`). |
+| Teachers made by another administrator | An administrator uses **Make Teacher** (`courses.notify_by_mail`). |
+| New courses and course quota requests | A teacher creates a course or asks for a quota (`courses.notify_by_mail`). |
+| Applications left without an owner | The last owner of an application leaves or is deleted. |
+
+The choice belongs to the account and stops the mail to its email address,
+also when that address is listed in `admin.admin_emails`. An address in
+`admin.admin_emails` without an account always receives every kind. The
+configuration switches above still turn a kind off for everyone. Mail to
+users (decisions on their requests, expiry reminders) is not affected.
+
 ## Teacher roles end with their course
 
 Every teacher role is given for one course, by approving a request or with

@@ -5,6 +5,7 @@ import logging
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.admin_mail import NEW_USER
 from app.config import get_config
 from app.mailer import send_mail_later
 from app.memberships import admin_recipients
@@ -24,7 +25,7 @@ async def new_user_created(db: AsyncSession, user: User, how: str) -> None:
         return
     config = get_config()
     try:
-        recipients = [r for r in await admin_recipients(db) if r != (user.email or "").lower()]
+        recipients = [r for r in await admin_recipients(db, NEW_USER) if r != (user.email or "").lower()]
         others = await db.scalar(select(func.count()).select_from(User).where(
             func.lower(User.email) == (user.email or "").lower(), User.id != user.id))
     except Exception:

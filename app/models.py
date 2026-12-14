@@ -120,6 +120,18 @@ class User(Base):
     )
 
 
+class AdminMailOptOut(Base):
+    """A kind of administrator mail (app.admin_mail) this account does not
+    want; every other kind is sent."""
+
+    __tablename__ = "admin_mail_opt_outs"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    category: Mapped[str] = mapped_column(String(40), primary_key=True)
+
+
 class LinkedLogin(Base):
     """A further identity-provider subject that signs in to the account.
 

@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import normalize_email
 from app.config import get_config
 from app.mailer import send_mail_later
-from app.models import Application, ApplicationMember, ROLE_OWNER, User
+from app.admin_mail import ORPHANED_APPLICATIONS
+from app.models import AdminMailOptOut, Application, ApplicationMember, ROLE_OWNER, User
 from app.roles import admin_condition
 from app.timeutil import utcnow
 
@@ -92,10 +93,17 @@ async def orphan_applications_left_by(db: AsyncSession, user: User) -> list[Appl
     return orphaned
 
 
-async def admin_recipients(db: AsyncSession) -> list[str]:
+async def admin_recipients(db: AsyncSession, category: str) -> list[str]:
+    """Administrators (accounts and admin.admin_emails) who receive this kind
+    of mail. An address whose account opted out of it gets none."""
     emails = (await db.execute(select(User.email).where(admin_condition()))).scalars().all()
     configured = get_config().admin.admin_emails
-    return sorted({normalize_email(e) for e in [*emails, *configured] if e})
+    opted_out = (await db.execute(
+        select(User.email).join(AdminMailOptOut, AdminMailOptOut.user_id == User.id)
+        .where(AdminMailOptOut.category == category)
+    )).scalars().all()
+    excluded = {normalize_email(e) for e in opted_out if e}
+    return sorted({normalize_email(e) for e in [*emails, *configured] if e} - excluded)
 
 
 async def notify_orphaned(db: AsyncSession, applications: list[Application]) -> None:
@@ -106,7 +114,7 @@ async def notify_orphaned(db: AsyncSession, applications: list[Application]) -> 
         logger.warning("action=application_orphaned application_id=%s", application.id)
     names = "\n".join(f"- {a.name} ({a.id})" for a in applications)
     send_mail_later(
-        await admin_recipients(db),
+        await admin_recipients(db, ORPHANED_APPLICATIONS),
         f"{get_config().app.name}: applications without an owner",
         "The last owner left these applications. Their tokens keep working; "
         "take them over or delete them in the admin panel.\n\n" + names + "\n",
