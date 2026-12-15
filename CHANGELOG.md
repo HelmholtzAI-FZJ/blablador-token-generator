@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.10.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.9.0...v1.10.0) (2026-12-14)
+
+
+### Added
+
+* **accounts:** link logins, per-admin mail preferences and pending requests first ([#84](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/84)) ([44e3271](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/44e3271eea5d6b93178dadf30499843dab51ff31))
+
 ## [1.9.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.8.0...v1.9.0) (2026-12-11)
 
 
