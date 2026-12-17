@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.11.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.10.0...v1.11.0) (2026-12-17)
+
+
+### Added
+
+* **admin:** show the number of items in every list ([#86](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/86)) ([10c55a4](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/10c55a4e1bd9af6c7a3c8e02befecb344801c7e3))
+* **rates:** ban users by email domain ([#89](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/89)) ([df4d5ea](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/df4d5ea355874865c4ffcd6771b1a277ae488343))
+
+
+### Fixed
+
+* **deploy:** install the shadow security update ([#87](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/87)) ([01b8dfc](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/01b8dfca1f131863024dc9a9cad41412ff43b371))
+
 ## [1.10.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.9.0...v1.10.0) (2026-12-14)
 
 
