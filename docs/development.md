@@ -147,7 +147,9 @@ the `release` environment to
 `registry.jsc.fz-juelich.de/kaas/rke2-clusters/blablador/blablador-token-generator{,-postgresql,-redis}`
 (tags `X.Y.Z` and `X.Y`), with SBOM and provenance attestations. A tag that is
 already published is reused instead of rebuilt, so re-running an interrupted
-release finishes it without overwriting anything. It publishes
+release finishes it without overwriting anything. Dispatching it with
+`-f amd64_only=true` leaves out `linux/arm64`, for example while an arm64
+package lacks a security fix; that version then has no arm64 images. It publishes
 the chart to `oci://registry.jsc.fz-juelich.de/kaas/rke2-clusters/blablador/charts`
 and completes the GitHub release with the changelog section, the image digests,
 the scan results and the command to verify an image's attestation. Publishing
