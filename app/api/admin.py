@@ -7,7 +7,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 from app.database import get_db, lock_user_for_update
 from app.models import AdminMailOptOut, Application, ApplicationMember, Course, CourseInvitation, ROLE_OWNER, Role, User, Token, user_roles
-from app.rate_categories import internal_domains, rate_of
+from app.rate_categories import domain_rules, rate_of
 from app.roles import access_from, is_administrator, roles_of
 from app.config import get_config
 from app.tombstones import (
@@ -341,11 +341,11 @@ async def list_users(
     logger.info("admin=%s action=list_users page=%d searched=%s", admin.id, page, bool(search))
 
     requested = await requested_courses_of(db, [u.id for u in users if u.teacher_requested_at is not None])
-    domains = await internal_domains(db)
+    rules = await domain_rules(db)
     listed = []
     for u in users:
         entry = UserResponse.of(u, u.roles, requested.get(u.id))
-        rate = rate_of(u, domains, u.rate_category.name if u.rate_category else None)
+        rate = rate_of(u, rules, u.rate_category.name if u.rate_category else None)
         entry.rate_category, entry.rate_automatic = rate.category, rate.automatic
         listed.append(entry)
     return listed

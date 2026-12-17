@@ -191,10 +191,11 @@ roles:
   max_roles: 50
 
 rate_categories:
-  # Categories and internal email domains are edited in the admin panel
+  # Categories and internal and banned email domains are edited in the admin panel
   # (Rates tab); these only cap how many there may be.
   max_categories: 50
   max_internal_domains: 200
+  max_banned_domains: 200
 
 smtp:
   # Email the administrators when an application loses its last owner.

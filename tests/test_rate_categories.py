@@ -3,7 +3,7 @@ import pytest
 from sqlalchemy import update
 
 import tests.test_courses as course_tests
-from app.models import InternalDomain, User
+from app.models import BannedDomain, InternalDomain, User
 from tests.test_courses import Session, fetch, run_sql
 
 clean_database_afterwards = course_tests.clean_database_afterwards
@@ -84,12 +84,12 @@ def test_category_set_by_hand_wins_and_resets(client, admin):
 
 def test_automatic_categories_cannot_be_renamed_or_deleted(client, admin):
     ids = seed_categories(admin)
-    for name in ("internal", "external"):
+    for name in ("internal", "external", "banned"):
         assert admin.patch(f"/api/admin/rate-categories/{ids[name]}", json={"name": "other"}).status_code == 400
         assert admin.delete(f"/api/admin/rate-categories/{ids[name]}").status_code == 400
         changed = admin.patch(f"/api/admin/rate-categories/{ids[name]}", json={"description": "new text"})
         assert changed.status_code == 200 and changed.json()["description"] == "new text"
-    assert admin.patch(f"/api/admin/rate-categories/{ids['banned']}", json={"name": "internal"}).status_code == 400
+    assert admin.patch(f"/api/admin/rate-categories/{ids['elevated']}", json={"name": "internal"}).status_code == 400
     assert admin.post("/api/admin/rate-categories", json={"name": "elevated"}).status_code == 409
     assert admin.post("/api/admin/rate-categories", json={"name": "Bad Name"}).status_code == 422
 
@@ -106,12 +106,60 @@ def test_category_limit(client, admin, monkeypatch):
 def test_only_admins_manage_rates(client):
     user = Session(client)
     for method, path in (("get", "/api/admin/rate-categories"), ("get", "/api/admin/internal-domains"),
+                         ("get", "/api/admin/banned-domains"),
                          ("get", "/api/admin/rate-overrides")):
         assert getattr(user, method)(path).status_code == 403
-    assert user.put("/api/admin/internal-domains", json={"domains": []}).status_code == 403
+    for kind in ("internal", "banned"):
+        assert user.put(f"/api/admin/{kind}-domains", json={"domains": []}).status_code == 403
     assert user.put(f"/api/admin/users/{user.user_id}/rate-category", json={"category": None}).status_code == 403
 
 
 def test_domains_are_stored(client, admin):
     admin.put("/api/admin/internal-domains", json={"domains": ["fz-juelich.de"]})
     assert client.portal.call(fetch, InternalDomain.__table__.select()) == ["fz-juelich.de"]
+
+
+def test_banned_domains_ban_new_and_existing_users(client, admin):
+    seed_categories(admin)
+    existing = Session(client)
+    set_email(client, existing, "before@tp.edu.pl")
+    admin.put("/api/admin/internal-domains", json={"domains": ["fz-juelich.de", "lab.tp.edu.pl"]})
+    admin.put("/api/admin/banned-domains", json={"domains": []})
+    assert validated(client, existing)["rate_category"] == "external"
+    assert admin.put("/api/admin/banned-domains", json={"domains": ["@TP.edu.pl", ""]}).json() == {
+        "domains": ["tp.edu.pl"]}
+    assert admin.get("/api/admin/banned-domains").json() == {"domains": ["tp.edu.pl"]}
+    assert client.portal.call(fetch, BannedDomain.__table__.select()) == ["tp.edu.pl"]
+    # The internal list is separate.
+    assert admin.get("/api/admin/internal-domains").json()["domains"] == ["fz-juelich.de", "lab.tp.edu.pl"]
+    assert validated(client, existing)["rate_category"] == "banned"
+    for email, expected in (("A@TP.EDU.PL", "banned"), ("b@student.tp.edu.pl", "banned"),
+                            ("c@lab.tp.edu.pl", "banned"), ("d@nottp.edu.pl", "external"),
+                            ("e@edu.pl", "external"), ("f@tp.edu.pl.example.org", "external"),
+                            ("g@fz-juelich.de", "internal")):
+        user = Session(client)
+        set_email(client, user, email)
+        info = validated(client, user)
+        assert (info["rate_category"], info["rate_automatic"]) == (expected, True), email
+        listed = admin.get("/api/admin/users", params={"q": email}).json()[0]
+        assert (listed["rate_category"], listed["rate_automatic"]) == (expected, True), email
+
+
+def test_category_set_by_hand_exempts_from_a_banned_domain(client, admin):
+    seed_categories(admin)
+    admin.put("/api/admin/banned-domains", json={"domains": ["tp.edu.pl"]})
+    user = Session(client)
+    set_email(client, user, "partner@tp.edu.pl")
+    url = f"/api/admin/users/{user.user_id}/rate-category"
+    assert admin.put(url, json={"category": "external"}).json()["rate_category"] == "external"
+    assert validated(client, user)["rate_category"] == "external"
+    assert admin.put(url, json={"category": None}).json()["rate_category"] == "banned"
+
+
+def test_banned_domains_are_checked_and_limited(client, admin, monkeypatch):
+    from app.config import get_config
+    monkeypatch.setattr(get_config().rate_categories, "max_banned_domains", 1)
+    assert admin.put("/api/admin/banned-domains", json={"domains": ["no domain"]}).status_code == 400
+    refused = admin.put("/api/admin/banned-domains", json={"domains": ["a.example", "b.example"]})
+    assert refused.status_code == 400 and "max_banned_domains" in refused.json()["detail"]
+    assert admin.put("/api/admin/banned-domains", json={"domains": ["a.example"]}).status_code == 200

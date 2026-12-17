@@ -60,7 +60,7 @@ case-insensitive; no request body is needed and no CSRF token is involved.
     or run courses; check these rather than role names, since a defined role
     can grant either. `user.rate_category` is how the API gateway should
     throttle the user: a category an administrator set on the Rates tab
-    (`rate_automatic: false`), or `internal`/`external` by the email's domain
+    (`rate_automatic: false`), or `banned`/`internal`/`external` by the email's domain
     (`rate_automatic: true`; see [`rate_categories`](configuration.md#rate_categories)).
 
     A course token (`blablador-course-…`) adds `course` with its `id`,
@@ -367,12 +367,14 @@ lists is the number of items on all pages, after any search or filter.
 | `POST /api/admin/roles` | `{"name", "description", "grants_admin", "grants_teaching"}` | Defines a role; names are lowercase slugs, at most `roles.max_roles` roles |
 | `PATCH /api/admin/roles/{id}` | any of `name`, `description`, `grants_admin`, `grants_teaching` | Changes a defined role; applies to everyone holding it |
 | `DELETE /api/admin/roles/{id}` | | Deletes a defined role and takes it from everyone holding it |
-| `GET /api/admin/rate-categories` | | Rate categories: `id`, `name`, `description`, `automatic` (`internal` and `external`, which cannot be renamed or deleted), `user_count` (users it was set for by hand), `created_at` |
+| `GET /api/admin/rate-categories` | | Rate categories: `id`, `name`, `description`, `automatic` (`internal`, `external` and `banned`, which cannot be renamed or deleted), `user_count` (users it was set for by hand), `created_at` |
 | `POST /api/admin/rate-categories` | `{"name", "description"}` | Creates a category; names are lowercase slugs, at most `rate_categories.max_categories`. `409` if the name exists |
 | `PATCH /api/admin/rate-categories/{id}` | `{"name", "description"}` | Renames or describes a category; its users follow the new name |
 | `DELETE /api/admin/rate-categories/{id}` | | Deletes a category; its users go back to automatic. Returns `users_reset` |
 | `GET /api/admin/internal-domains` | | `{"domains": [...]}`: users on exactly these email domains are `internal` unless set otherwise |
 | `PUT /api/admin/internal-domains` | `{"domains": [...]}` | Replaces the list (case and a leading `@` are ignored); `400` for anything that is not a domain name |
+| `GET /api/admin/banned-domains` | | `{"domains": [...]}`: users on these email domains and their subdomains are `banned` unless set otherwise, also when the domain is internal |
+| `PUT /api/admin/banned-domains` | `{"domains": [...]}` | Replaces the list, as for the internal domains |
 | `GET /api/admin/rate-overrides` | | Users whose category was set by hand: `id`, `email`, `name`, `rate_category`, `rate_automatic` |
 | `PUT /api/admin/users/{id}/rate-category` | `{"category": "elevated"}` or `{"category": null}` | Sets the user's category, or returns them to automatic |
 | `DELETE /api/admin/users/{id}` | | Deletes the account and its tokens and blocks it from signing in again |

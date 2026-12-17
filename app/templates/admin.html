@@ -289,7 +289,7 @@
         <div id="rates-tab" class="tab-content">
             <div class="card">
                 <h2>Rate categories <span class="count" id="categoriesCount"></span></h2>
-                <p>The API gateway throttles each user by their rate category. A user is <strong>internal</strong> when their email's domain is one of the internal domains below and <strong>external</strong> otherwise, unless a category is set for them by hand (Users tab, <em>Rate</em>). internal and external cannot be renamed or deleted; deleting another category returns its users to automatic. The limits of each category are configured in the gateway. Gateways may cache a validation for a few minutes.</p>
+                <p>The API gateway throttles each user by their rate category. A user is <strong>banned</strong> when their email's domain is one of the banned domains below, <strong>internal</strong> when it is one of the internal domains and <strong>external</strong> otherwise, unless a category is set for them by hand (Users tab, <em>Rate</em>). internal, external and banned cannot be renamed or deleted; deleting another category returns its users to automatic. The limits of each category are configured in the gateway. Gateways may cache a validation for a few minutes.</p>
                 <div class="card">
                     <h3 id="categoryFormTitle">Create Category</h3>
                     <form id="categoryForm">
@@ -316,14 +316,25 @@
                 </table>
             </div>
             <div class="card">
-                <h2>Internal domains <span class="count" id="domainsCount"></span></h2>
+                <h2>Internal domains <span class="count" id="internalDomainsCount"></span></h2>
                 <p>One per line. A user is internal when the part of their email after the @ is exactly one of these (subdomains are not included).</p>
-                <form id="domainsForm">
+                <form id="internalDomainsForm">
                     <div class="form-group">
                         <label for="internalDomains">Domains</label>
                         <textarea id="internalDomains" rows="6" spellcheck="false"></textarea>
                     </div>
                     <button type="submit" class="btn btn-success">Save Domains</button>
+                </form>
+            </div>
+            <div class="card">
+                <h2>Banned domains <span class="count" id="bannedDomainsCount"></span></h2>
+                <p>One per line. Everyone whose email is on one of these domains, or on a subdomain of one, is <strong>banned</strong>, including people who already have an account. They can still sign in and create tokens, but the gateway is told they are banned. This wins over the internal domains; a category set by hand for a user wins over both.</p>
+                <form id="bannedDomainsForm">
+                    <div class="form-group">
+                        <label for="bannedDomains">Domains</label>
+                        <textarea id="bannedDomains" rows="6" spellcheck="false"></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-success">Save Banned Domains</button>
                 </form>
             </div>
             <div class="card">

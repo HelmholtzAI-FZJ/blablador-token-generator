@@ -259,6 +259,7 @@ config:
   rate_categories:
     max_categories: 50
     max_internal_domains: 200
+    max_banned_domains: 200
   smtp:
     enabled: false
     host: ''

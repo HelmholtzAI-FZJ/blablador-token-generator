@@ -1,4 +1,4 @@
-// Rates tab: rate categories, internal domains, and the category of a user.
+// Rates tab: rate categories, internal and banned domains, and the category of a user.
 
 function rateBadge(user) {
     if (!user.rate_category) return '';
@@ -14,7 +14,8 @@ async function fetchJson(url) {
 
 async function loadRates() {
     loadCategories();
-    loadDomains();
+    loadDomains('internal', '/api/admin/internal-domains');
+    loadDomains('banned', '/api/admin/banned-domains');
     loadOverrides();
 }
 
@@ -81,7 +82,7 @@ document.getElementById('categoryForm').addEventListener('submit', async (event)
 });
 
 async function deleteCategory(id, name, users) {
-    const holders = users === '0' ? '' : ` ${users} user(s) go back to automatic (internal or external by email domain).`;
+    const holders = users === '0' ? '' : ` ${users} user(s) go back to automatic (by email domain).`;
     if (!confirm(`Delete category ${name}?${holders}`)) return;
     const response = await fetch(`/api/admin/rate-categories/${encodeURIComponent(id)}`, {
         method: 'DELETE',
@@ -92,36 +93,40 @@ async function deleteCategory(id, name, users) {
     loadOverrides();
 }
 
-function showDomains(domains) {
-    document.getElementById('internalDomains').value = domains.join('\n');
-    setCount('domains', domains.length);
+// The internal and the banned domains: the same form, kept in two lists.
+function showDomains(kind, domains) {
+    document.getElementById(`${kind}Domains`).value = domains.join('\n');
+    setCount(`${kind}Domains`, domains.length);
 }
 
-async function loadDomains() {
+async function loadDomains(kind, url) {
     try {
-        const result = await fetchJson('/api/admin/internal-domains');
-        showDomains(result.domains);
+        showDomains(kind, (await fetchJson(url)).domains);
     } catch (error) {
-        setCount('domains', null);
-        alert('Loading the internal domains failed: ' + error.message);
+        setCount(`${kind}Domains`, null);
+        alert(`Loading the ${kind} domains failed: ${error.message}`);
     }
 }
 
-document.getElementById('domainsForm').addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const domains = document.getElementById('internalDomains').value.split(/[\s,]+/).filter(Boolean);
-    const response = await fetch('/api/admin/internal-domains', {
-        method: 'PUT',
-        headers: csrfHeaders({'Content-Type': 'application/json'}),
-        body: JSON.stringify({domains}),
+function saveDomainsOnSubmit(kind, save) {
+    document.getElementById(`${kind}DomainsForm`).addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const domains = document.getElementById(`${kind}Domains`).value.split(/[\s,]+/).filter(Boolean);
+        const response = await save({
+            headers: csrfHeaders({'Content-Type': 'application/json'}),
+            body: JSON.stringify({domains}),
+        });
+        if (!response.ok) {
+            alert(`Saving the ${kind} domains failed: ${await errorMessage(response)}`);
+            return;
+        }
+        showDomains(kind, (await response.json()).domains);
+        alert(`The ${kind} domains are saved.`);
     });
-    if (!response.ok) {
-        alert('Saving the domains failed: ' + await errorMessage(response));
-        return;
-    }
-    showDomains((await response.json()).domains);
-    alert('Internal domains saved.');
-});
+}
+
+saveDomainsOnSubmit('internal', (request) => fetch('/api/admin/internal-domains', {method: 'PUT', ...request}));
+saveDomainsOnSubmit('banned', (request) => fetch('/api/admin/banned-domains', {method: 'PUT', ...request}));
 
 async function loadOverrides() {
     const tbody = document.getElementById('overridesTableBody');
@@ -131,7 +136,7 @@ async function loadOverrides() {
         const users = await response.json();
         setCount('overrides', response.headers.get('X-Total-Count'));
         tbody.innerHTML = users.length === 0
-            ? '<tr><td colspan="4" class="empty">None: every user is internal or external by email domain</td></tr>'
+            ? '<tr><td colspan="4" class="empty">None: every category follows from the email domain</td></tr>'
             : users.map(user => `
             <tr>
                 <td>${escapeHtml(user.email)}</td>
@@ -161,7 +166,7 @@ async function openUserRate(userId, account, current) {
     _rateModalUserId = userId;
     document.getElementById('rateModalAccount').textContent = account;
     const select = document.getElementById('rateModalCategory');
-    select.innerHTML = '<option value="">Automatic (internal or external by email domain)</option>' +
+    select.innerHTML = '<option value="">Automatic (by email domain)</option>' +
         categories.map(category => `<option value="${escapeHtml(category.name)}">${escapeHtml(category.name)}${category.description ? ` – ${escapeHtml(category.description)}` : ''}</option>`).join('');
     select.value = current || '';
     document.getElementById('rateModal').style.display = 'flex';
@@ -193,7 +198,7 @@ async function submitUserRate() {
 }
 
 async function resetUserRate(userId, account) {
-    if (!confirm(`Make ${account} internal or external by email domain again?`)) return;
+    if (!confirm(`Let the category of ${account} follow from their email domain again?`)) return;
     await saveUserRate(userId, null);
 }
 

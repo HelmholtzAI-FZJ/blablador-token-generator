@@ -34,7 +34,7 @@ class UserInfo(BaseModel):
     can_administer: bool = False
     can_teach: bool = False
     # How the API gateway throttles this user: a category an administrator
-    # set, or internal/external by email domain (rate_automatic true).
+    # set, or banned/internal/external by email domain (rate_automatic true).
     rate_category: str | None = None
     rate_automatic: bool | None = None
 

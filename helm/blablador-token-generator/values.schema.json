@@ -419,6 +419,11 @@
               "minimum": 2,
               "type": "integer"
             },
+            "max_banned_domains": {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
             "max_internal_domains": {
               "maximum": 10000,
               "minimum": 1,

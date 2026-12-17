@@ -1,21 +1,22 @@
 """Which rate category the API gateway applies to a user.
 
-An administrator may set one per user; otherwise the user is internal when
-their email's domain is an internal domain, and external everywhere else.
-The two automatic categories always exist: they cannot be renamed or deleted.
+An administrator may set one per user; otherwise the user is banned when
+their email's domain is a banned domain or below one, internal when it is an
+internal domain, and external everywhere else. The automatic categories
+always exist: they cannot be renamed or deleted.
 """
 import re
-from collections.abc import Iterable
 from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import InternalDomain, RateCategory, User
+from app.models import BannedDomain, InternalDomain, RateCategory, User
 
 INTERNAL = "internal"
 EXTERNAL = "external"
-AUTOMATIC = (EXTERNAL, INTERNAL)
+BANNED = "banned"
+AUTOMATIC = (EXTERNAL, INTERNAL, BANNED)
 CATEGORY_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 DOMAIN_PATTERN = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 
@@ -38,19 +39,45 @@ def normalize_domain(value: str) -> str:
     return domain
 
 
+def with_parents(domain: str) -> list[str]:
+    """a.b.c -> a.b.c, b.c, c"""
+    labels = domain.split(".")
+    return [".".join(labels[index:]) for index in range(len(labels))]
+
+
 async def internal_domains(db: AsyncSession) -> set[str]:
     return set((await db.execute(select(InternalDomain.domain))).scalars().all())
 
 
-def rate_of(user: User, domains: Iterable[str], set_name: str | None) -> RateInfo:
+async def banned_domains(db: AsyncSession) -> set[str]:
+    return set((await db.execute(select(BannedDomain.domain))).scalars().all())
+
+
+@dataclass(frozen=True)
+class DomainRules:
+    internal: set[str]
+    banned: set[str]
+
+    def category_of(self, email: str | None) -> str:
+        domain = email_domain(email)
+        if not self.banned.isdisjoint(with_parents(domain)):
+            return BANNED
+        return INTERNAL if domain in self.internal else EXTERNAL
+
+
+async def domain_rules(db: AsyncSession) -> DomainRules:
+    return DomainRules(await internal_domains(db), await banned_domains(db))
+
+
+def rate_of(user: User, rules: DomainRules, set_name: str | None) -> RateInfo:
     """set_name is the name of the category set for the user, if any."""
     if set_name:
         return RateInfo(set_name, False)
-    return RateInfo(INTERNAL if email_domain(user.email) in set(domains) else EXTERNAL, True)
+    return RateInfo(rules.category_of(user.email), True)
 
 
 async def rate_for(db: AsyncSession, user: User | None) -> RateInfo | None:
-    """One user's category, with two small lookups."""
+    """One user's category, looking up only the domains that concern them."""
     if user is None:
         return None
     if user.rate_category_id:
@@ -58,6 +85,6 @@ async def rate_for(db: AsyncSession, user: User | None) -> RateInfo | None:
         if name:
             return RateInfo(name, False)
     domain = email_domain(user.email)
-    internal = bool(domain) and await db.scalar(
-        select(InternalDomain.domain).where(InternalDomain.domain == domain)) is not None
-    return RateInfo(INTERNAL if internal else EXTERNAL, True)
+    internal = await db.execute(select(InternalDomain.domain).where(InternalDomain.domain == domain))
+    banned = await db.execute(select(BannedDomain.domain).where(BannedDomain.domain.in_(with_parents(domain))))
+    return rate_of(user, DomainRules(set(internal.scalars()), set(banned.scalars())), None)

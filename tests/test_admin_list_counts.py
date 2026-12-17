@@ -80,7 +80,7 @@ def test_token_page_shows_totals(setup, monkeypatch):
     monkeypatch.setattr(main.config.admin_panel, "token_search_page_size", 2)
     page = client.get("/admin/tokens")
     assert f'id="tokensCount">({total(client, "tokens")})<' in page.text
-    for name in ("users", "roles", "categories", "domains", "overrides", "applications", "courses"):
+    for name in ("users", "roles", "categories", "internalDomains", "bannedDomains", "overrides", "applications", "courses"):
         assert f'id="{name}Count"' in page.text
     found = client.post("/admin/tokens/search", data={"token": tag, "csrf_token": client.cookies["csrf_token"]})
     assert "3 matching tokens (page 1)" in found.text

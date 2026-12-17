@@ -21,8 +21,8 @@ user_roles = Table(
 
 class RateCategory(Base):
     """How the API gateway throttles a user (external, internal, elevated,
-    punished, banned, ...). A user without one set by hand is internal or
-    external by their email domain (see InternalDomain)."""
+    punished, banned, ...). A user without one set by hand is banned,
+    internal or external by their email domain (see BannedDomain, InternalDomain)."""
 
     __tablename__ = "rate_categories"
 
@@ -36,6 +36,16 @@ class InternalDomain(Base):
     """An email domain whose users are internal unless set otherwise."""
 
     __tablename__ = "internal_domains"
+
+    domain: Mapped[str] = mapped_column(String(253), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class BannedDomain(Base):
+    """An email domain whose users, and those of its subdomains, are banned
+    unless set otherwise."""
+
+    __tablename__ = "banned_domains"
 
     domain: Mapped[str] = mapped_column(String(253), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
