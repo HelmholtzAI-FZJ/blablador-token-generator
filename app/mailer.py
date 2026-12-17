@@ -61,7 +61,16 @@ def run_later(coroutine) -> None:
     task.add_done_callback(_pending.discard)
 
 
-async def drain_mail() -> None:
-    """Wait for background sends, for commands that exit afterwards."""
+async def drain_mail(timeout_seconds: float | None = None) -> None:
+    """Wait for background sends, for commands and a server that exit
+    afterwards; whatever is left after timeout_seconds is cancelled."""
+    deadline = None if timeout_seconds is None else asyncio.get_running_loop().time() + timeout_seconds
     while _pending:
-        await asyncio.gather(*list(_pending), return_exceptions=True)
+        remaining = None if deadline is None else deadline - asyncio.get_running_loop().time()
+        if remaining is not None and remaining <= 0:
+            logger.error("action=mail_dropped_at_shutdown pending=%d", len(_pending))
+            for task in list(_pending):
+                task.cancel()
+            await asyncio.gather(*list(_pending), return_exceptions=True)
+            return
+        await asyncio.wait(list(_pending), timeout=remaining)

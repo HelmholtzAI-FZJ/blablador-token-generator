@@ -142,3 +142,36 @@ def test_recipient_lookup_failure_never_fails_the_request(client, admin, mailbox
     assert Session(client).post("/courses/teacher-request", json=course_body()).status_code == 200
     assert Session(client, teacher=True).post("/courses", json=course_body()).status_code == 200
     drain(client)
+
+
+def test_shutdown_waits_for_mail_still_being_sent(monkeypatch, mailbox):
+    """Stopping the app no longer cancels a send mid-query, which lost the
+    mail and, on SQLite, left the next writer waiting on a lock."""
+    import asyncio
+    import app.course_mail as course_mail
+    from app.models import User as UserModel
+
+    async def slow_recipients(db, category):
+        await db.execute(select(UserModel.id).limit(1))
+        await asyncio.sleep(0.3)
+        return ["late@example.org"]
+
+    monkeypatch.setattr(course_mail, "admin_recipients", slow_recipients)
+    with course_tests.new_client() as client:
+        assert Session(client).post("/courses/teacher-request", json=course_body()).status_code == 200
+    assert [m["to"] for m in mailbox if "teacher role requested" in m["subject"]] == [["late@example.org"]]
+
+
+def test_shutdown_gives_up_on_mail_after_the_smtp_timeout(monkeypatch, mailbox):
+    import asyncio
+    import app.course_mail as course_mail
+
+    async def stuck(db, category):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(course_mail, "admin_recipients", stuck)
+    monkeypatch.setattr(get_config().smtp, "timeout_seconds", 0.2)
+    with course_tests.new_client() as client:
+        assert Session(client).post("/courses/teacher-request", json=course_body()).status_code == 200
+    from app import mailer
+    assert not mailer._pending and not [m for m in mailbox if "teacher role requested" in m["subject"]]

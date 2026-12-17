@@ -246,7 +246,7 @@ egress to the mail server in `networkPolicy.app.egress.extraRules`.
 | `from_address` | `""` | Sender address. |
 | `starttls` | `true` | Upgrade the connection with STARTTLS. |
 | `use_tls` | `false` | Use TLS from the start (port 465). Exclusive with `starttls`. |
-| `timeout_seconds` | `10.0` | Connection and command timeout. |
+| `timeout_seconds` | `10.0` | Connection and command timeout. On shutdown the service also waits up to this long for mail still being sent. |
 
 ## `notifications`
 
