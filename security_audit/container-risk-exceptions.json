@@ -448,6 +448,22 @@
       "expires": "2027-01-10",
       "status": "not_affected",
       "reason": "Decompressing crafted zstd data can expose a 64 KiB internal buffer. The image has no zstd codec binding and zstandard is absent from the locked dependency set; no route accepts zstd-compressed input, so application data never reaches the vulnerable decompressor. Production requires UID10001, no privilege escalation, ALL capabilities dropped, read-only root, and RuntimeDefault seccomp."
+    },
+    {
+      "vulnerability_id": "CVE-2026-91094",
+      "package_name": "dpkg",
+      "installed_version": "1.22.22",
+      "expires": "2027-01-10",
+      "status": "not_affected",
+      "reason": "The flaw is in unpacking quilt source packages with dpkg-source, which is part of dpkg-dev and absent from the image. The service never invokes dpkg or unpacks source packages; production runs UID10001 without capabilities and with read-only root."
+    },
+    {
+      "vulnerability_id": "CVE-2026-119586",
+      "package_name": "libsqlite3-0",
+      "installed_version": "3.46.1-7+deb13u2",
+      "expires": "2027-01-10",
+      "status": "not_affected",
+      "reason": "The flaw is in the .recover command of the sqlite3 command-line shell, which is absent from the image; only the library is installed. The service never runs the shell or pipes .recover output."
     }
   ]
 }
