@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.11.1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.11.0...v1.11.1) (2026-12-17)
+
+
+### Fixed
+
+* **mail:** finish sending mail before shutting down ([#91](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/91)) ([1acb0ce](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/1acb0ceb7e933d5e5848d6fcd99100017fefebf1))
+
 ## [1.11.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.10.0...v1.11.0) (2026-12-17)
 
 
