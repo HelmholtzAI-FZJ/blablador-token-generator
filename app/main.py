@@ -60,6 +60,7 @@ from app.validation import ResourceId, without_unsafe_characters
 from app.paging import count_rows
 from app.rate_limit import limiter, RATE_LIMITS, run_storage, user_or_ip
 from app.logging_config import configure_logging
+from app.mailer import drain_mail
 from app.body_limit import BodySizeLimitMiddleware
 from app.timeutil import isoformat_utc
 from app.cookies import (
@@ -77,6 +78,9 @@ async def lifespan(app: FastAPI):
     await init_db()
     _audit.info("action=startup version=%s environment=%s", __version__, config.app.environment)
     yield
+    # Mail still being sent needs the database to look up its recipients,
+    # and would otherwise be lost when the process exits.
+    await drain_mail(config.smtp.timeout_seconds)
     await close_db()
 
 
