@@ -42,6 +42,7 @@
             padding: 1.5rem;
             margin-bottom: 1.5rem;
         }
+        .count { color: #666; font-weight: normal; }
         .card h2 { margin-bottom: 1rem; color: #2c3e50; }
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: 0.75rem; text-align: left; border-bottom: 1px solid #eee; }
@@ -145,7 +146,7 @@
 
         <div id="tokens-tab" class="tab-content active">
             <div class="card">
-                <h2>All Tokens</h2>
+                <h2>All Tokens{% if not searched %} <span class="count" id="tokensCount">({{ total }})</span>{% endif %}</h2>
                 <div style="margin-bottom: 1rem; display: flex; gap: 0.5rem; align-items: center;">
                     <form method="post" action="/admin/tokens/search" style="flex: 1; display: flex; gap: 0.5rem;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -158,7 +159,7 @@
                     <button class="btn btn-danger" data-action="delete-revoked"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> Delete Revoked</button>
                 </div>
                 {% if searched %}
-                <p style="margin-bottom: 1rem; color: #666;">Showing {{ tokens_with_users|length }} matching token{{ "" if tokens_with_users|length == 1 else "s" }}{% if page > 1 or has_next %} (page {{ page }}){% endif %}</p>
+                <p style="margin-bottom: 1rem; color: #666;">{{ total }} matching token{{ "" if total == 1 else "s" }}{% if page > 1 or has_next %} (page {{ page }}){% endif %}</p>
                 {% endif %}
                 {% if tokens_with_users %}
                 <table>
@@ -255,7 +256,7 @@
                 </div>
                 {% endif %}
 
-                <h3>Existing Users</h3>
+                <h3>Existing Users <span class="count" id="usersCount"></span></h3>
                 <form id="userSearchForm" class="search-form" role="search">
                     <input type="search" id="userSearch" maxlength="255" placeholder="Search by email, name or OAuth subject" aria-label="Search users">
                     <button type="submit" class="btn btn-small">Search</button>
@@ -287,7 +288,7 @@
 
         <div id="rates-tab" class="tab-content">
             <div class="card">
-                <h2>Rate categories</h2>
+                <h2>Rate categories <span class="count" id="categoriesCount"></span></h2>
                 <p>The API gateway throttles each user by their rate category. A user is <strong>internal</strong> when their email's domain is one of the internal domains below and <strong>external</strong> otherwise, unless a category is set for them by hand (Users tab, <em>Rate</em>). internal and external cannot be renamed or deleted; deleting another category returns its users to automatic. The limits of each category are configured in the gateway. Gateways may cache a validation for a few minutes.</p>
                 <div class="card">
                     <h3 id="categoryFormTitle">Create Category</h3>
@@ -315,7 +316,7 @@
                 </table>
             </div>
             <div class="card">
-                <h2>Internal domains</h2>
+                <h2>Internal domains <span class="count" id="domainsCount"></span></h2>
                 <p>One per line. A user is internal when the part of their email after the @ is exactly one of these (subdomains are not included).</p>
                 <form id="domainsForm">
                     <div class="form-group">
@@ -326,7 +327,7 @@
                 </form>
             </div>
             <div class="card">
-                <h2>Users with a category set by hand</h2>
+                <h2>Users with a category set by hand <span class="count" id="overridesCount"></span></h2>
                 <table>
                     <thead>
                         <tr><th>Email</th><th>Name</th><th>Category</th><th>Actions</th></tr>
@@ -340,7 +341,7 @@
 
         <div id="roles-tab" class="tab-content">
             <div class="card">
-                <h2>Roles</h2>
+                <h2>Roles <span class="count" id="rolesCount"></span></h2>
                 <p>Define roles such as operator or maintainer and give them to users on the Users tab. A role can grant administration (the admin panel and API) or teaching (running courses), or be a label only. The built-in admin and teacher roles cannot be changed. Changing what a role grants applies to everyone holding it: their sessions end when administration changes, and their courses close when teaching is removed.</p>
                 <div class="card">
                     <h3 id="roleFormTitle">Create Role</h3>
@@ -375,7 +376,7 @@
 
         <div id="applications-tab" class="tab-content">
             <div class="card">
-                <h3>Applications</h3>
+                <h3>Applications <span class="count" id="applicationsCount"></span></h3>
                 <p>Every application, those without an owner first. Search by application name or a member's email.</p>
                 <form id="applicationSearchForm" class="search-form" role="search">
                     <input type="search" id="applicationSearch" maxlength="255" placeholder="Search by name or member email" aria-label="Search applications">
@@ -412,7 +413,7 @@
 
         <div id="courses-tab" class="tab-content">
             <div class="card">
-                <h3>Courses</h3>
+                <h3>Courses <span class="count" id="coursesCount"></span></h3>
                 <p>Make a user a teacher on the Users tab, or give them a role that grants teaching. Approve, change or reject the quota a teacher requested; students get tokens once it is approved. Suspending a course revokes all its tokens and disables its join link.</p>
                 <div hidden>
                     <button class="btn btn-small" id="coursesPrevious" data-action="courses-previous" disabled>Previous</button>

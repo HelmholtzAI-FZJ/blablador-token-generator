@@ -22,6 +22,12 @@ function setPager(name, page, hasMore) {
     previous.parentElement.hidden = page <= 1 && !hasMore;
 }
 
+// The number of items on all pages, next to the list's heading.
+function setCount(name, total, searched = false) {
+    document.getElementById(name + 'Count').textContent =
+        total === null ? '' : `(${total}${searched ? ' matching' : ''})`;
+}
+
 function switchTab(tab) {
     const tabName = tab.dataset.tab;
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -103,6 +109,7 @@ async function loadUsers(page = 1) {
         const users = await response.json();
         usersPage = page;
         setPager('users', page, response.headers.get('X-Has-More') === 'true');
+        setCount('users', response.headers.get('X-Total-Count'), Boolean(search));
         document.getElementById('usersPage').textContent = `Page ${page}`;
         
         if (users.length === 0) {
@@ -149,6 +156,7 @@ async function loadUsers(page = 1) {
             </tr>
         `).join('');
     } catch (e) {
+        setCount('users', null);
         tbody.innerHTML = '<tr><td colspan="7" class="empty">Failed to load users</td></tr>';
     }
 }
@@ -588,6 +596,7 @@ async function loadRoles() {
     const tbody = document.getElementById('rolesTableBody');
     try {
         const roles = await fetchRoles();
+        setCount('roles', roles.length);
         tbody.innerHTML = roles.map(role => `
             <tr>
                 <td><span class="badge ${role.name === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role.name)}</span>${role.builtin ? ' <small>built-in</small>' : ''}</td>
@@ -601,6 +610,7 @@ async function loadRoles() {
             </tr>
         `).join('');
     } catch (error) {
+        setCount('roles', null);
         tbody.innerHTML = '<tr><td colspan="5" class="empty">Failed to load roles</td></tr>';
     }
 }
@@ -720,6 +730,7 @@ async function loadCourses(page = 1) {
         const courses = await response.json();
         coursesPage = page;
         setPager('courses', page, response.headers.get('X-Has-More') === 'true');
+        setCount('courses', response.headers.get('X-Total-Count'));
         if (courses.length === 0) {
             tbody.innerHTML = '<tr><td colspan="7" class="empty">No courses</td></tr>';
             return;
@@ -745,6 +756,7 @@ async function loadCourses(page = 1) {
             </tr>
             <tr id="course-invitations-${escapeHtml(course.id)}" hidden><td colspan="7"></td></tr>`).join('');
     } catch (e) {
+        setCount('courses', null);
         tbody.innerHTML = '<tr><td colspan="7" class="empty">Failed to load courses</td></tr>';
     }
 }
@@ -775,7 +787,7 @@ async function toggleCourseInvitations(courseId) {
     const seats = await seatsResponse.json();
     const invitations = await response.json();
     const students = seats.length === 0 ? '<p class="muted">Nobody has joined yet.</p>' : `
-        <h4>Students</h4>
+        <h4>Students <span class="count">(${seats.length})</span></h4>
         <table><thead><tr><th>Student</th><th>Joined</th><th>Via</th><th>Token</th><th>Last used</th><th>Uses</th></tr></thead><tbody>
         ${seats.map(seat => `
             <tr>
@@ -788,7 +800,7 @@ async function toggleCourseInvitations(courseId) {
                 <td>${seat.use_count}</td>
             </tr>`).join('')}
         </tbody></table>`;
-    cell.innerHTML = students + (invitations.length === 0 ? '' : '<h4>Invitations</h4>') + (invitations.length === 0 ? '' : `
+    cell.innerHTML = students + (invitations.length === 0 ? '' : `<h4>Invitations <span class="count">(${invitations.length})</span></h4>`) + (invitations.length === 0 ? '' : `
         <table><thead><tr><th>Address</th><th>State</th><th>Token</th><th>Uses</th><th>Link (testing)</th></tr></thead><tbody>
         ${invitations.map(invitation => `
             <tr>
@@ -838,6 +850,7 @@ async function loadApplications(page = 1) {
         const applications = await response.json();
         applicationsPage = page;
         setPager('applications', page, response.headers.get('X-Has-More') === 'true');
+        setCount('applications', response.headers.get('X-Total-Count'), Boolean(search));
         if (applications.length === 0) {
             tbody.innerHTML = `<tr><td colspan="6" class="empty">${search ? 'No applications match' : 'No applications'}</td></tr>`;
             return;
@@ -856,6 +869,7 @@ async function loadApplications(page = 1) {
                     <button class="btn btn-small btn-danger" data-action="delete-orphaned-application" data-id="${escapeHtml(application.id)}" data-name="${escapeHtml(application.name)}">Delete</button>` : ''}</td>
             </tr>`).join('');
     } catch (e) {
+        setCount('applications', null);
         tbody.innerHTML = '<tr><td colspan="6" class="empty">Failed to load applications</td></tr>';
     }
 }

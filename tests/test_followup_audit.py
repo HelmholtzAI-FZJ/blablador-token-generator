@@ -607,6 +607,7 @@ class TestAdministration:
     @pytest.mark.asyncio
     async def test_token_listing_is_stable_for_equal_timestamps(self, test_db, test_admin):
         from datetime import datetime
+        from fastapi import Response
         from app.api.admin import list_all_tokens
         from app.auth import generate_token, hash_token
         from app.models import Token
@@ -616,7 +617,7 @@ class TestAdministration:
                                created_at=moment) for n in range(25)])
         await test_db.commit()
         request = Request(http_scope("/api/admin/tokens"))
-        pages = [await list_all_tokens.__wrapped__(request, page=page, page_size=10, admin=test_admin, db=test_db)
+        pages = [await list_all_tokens.__wrapped__(request, Response(), page=page, page_size=10, admin=test_admin, db=test_db)
                  for page in (1, 2, 3)]
         ids = [token.id for page in pages for token in page]
         assert len(ids) == 25 and len(set(ids)) == 25
