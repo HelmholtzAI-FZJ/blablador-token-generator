@@ -1,6 +1,6 @@
 # Base images are pinned by digest; Dependabot proposes updates (it reads
 # only FROM lines, hence the stage for uv).
-FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
 FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS build
 
@@ -38,7 +38,7 @@ COPY app/ ./app/
 
 RUN /usr/local/bin/python -c 'import pathlib, shutil, sysconfig; site = pathlib.Path(sysconfig.get_paths()["purelib"]); targets = list(site.glob("pip*")) + [pathlib.Path(sysconfig.get_paths()["stdlib"]) / "ensurepip"] + list(pathlib.Path("/usr/local/bin").glob("pip*")); [(shutil.rmtree(p) if p.is_dir() else p.unlink()) for p in targets if p.exists()]' \
     && apt-get update \
-    && apt-get install --no-install-recommends -y --only-upgrade liblzma5 libc6 libc-bin \
+    && apt-get install --no-install-recommends -y --only-upgrade liblzma5 libc6 libc-bin passwd login.defs \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --no-create-home app \
     && mkdir -p /app/data \
