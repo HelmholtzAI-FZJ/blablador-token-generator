@@ -212,10 +212,13 @@ in the database and edited on the admin panel's **Rates** tab: the
 categories (`external`, `internal`, `elevated`, `punished`, `banned` and
 `superuser` to start with; `superuser` has no limits and is meant for the
 Blablador web frontend), the internal email domains (`fz-juelich.de`, `ptj.de` and
-`helmholtz.de` to start with), and the category set by hand for a user. A
-user with none set is `internal` when their email's domain is exactly an
-internal domain and `external` otherwise. `internal` and `external` cannot be
-renamed or deleted. Token validation reports the category as
+`helmholtz.de` to start with), the banned email domains (`tp.edu.pl` to start
+with), and the category set by hand for a user. A user with none set is
+`banned` when their email's domain is a banned domain or a subdomain of one,
+`internal` when it is exactly an internal domain, and `external` otherwise.
+Banned users can still sign in and create tokens; refusing their requests is
+up to the gateway. `internal`, `external` and `banned` cannot be renamed or
+deleted. Token validation reports the category as
 `user.rate_category`; the gateway's limits per category are configured in
 the gateway, not here.
 
@@ -223,6 +226,7 @@ the gateway, not here.
 | --- | --- | --- |
 | `max_categories` | `50` | How many categories may exist, 2–1000. |
 | `max_internal_domains` | `200` | How many internal domains may be listed, 1–10000. |
+| `max_banned_domains` | `200` | How many banned domains may be listed, 1–10000. |
 
 ## `smtp`
 

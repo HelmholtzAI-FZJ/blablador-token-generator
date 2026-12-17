@@ -192,9 +192,10 @@ class RolesConfig(SecurityConfigModel):
 
 class RateCategoriesConfig(SecurityConfigModel):
     """Rate categories the API gateway applies to users, and the internal
-    email domains; both are edited in the admin panel (Rates tab)."""
+    and banned email domains; all are edited in the admin panel (Rates tab)."""
     max_categories: int = Field(50, ge=2, le=1000)
     max_internal_domains: int = Field(200, ge=1, le=10000)
+    max_banned_domains: int = Field(200, ge=1, le=10000)
 
 
 class SmtpConfig(SecurityConfigModel):

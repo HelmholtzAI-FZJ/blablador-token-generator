@@ -1,5 +1,5 @@
 """Rate categories for the API gateway (Rates tab): the categories, the
-internal email domains, and the category set for a user."""
+internal and banned email domains, and the category set for a user."""
 import logging
 from typing import Annotated
 
@@ -13,9 +13,11 @@ from app.api.admin import ADMIN_RATE_LIMIT, lock_admin_actor
 from app.auth import get_current_admin
 from app.config import get_config
 from app.database import get_db
-from app.models import InternalDomain, RateCategory, User
+from app.models import BannedDomain, InternalDomain, RateCategory, User
 from app.paging import TOTAL_HEADER, count_rows
-from app.rate_categories import AUTOMATIC, CATEGORY_NAME_PATTERN, internal_domains, normalize_domain, rate_of
+from app.rate_categories import (
+    AUTOMATIC, CATEGORY_NAME_PATTERN, banned_domains, domain_rules, internal_domains, normalize_domain, rate_of,
+)
 from app.rate_limit import limiter, user_or_ip
 from app.timeutil import isoformat_utc
 from app.validation import DisplayText, ResourceId
@@ -34,7 +36,7 @@ class CategoryResponse(BaseModel):
     id: str
     name: str
     description: str | None = None
-    # internal and external: given by email domain, cannot be renamed or deleted.
+    # internal, external and banned: given by email domain, cannot be renamed or deleted.
     automatic: bool
     # Users it was set for by hand.
     user_count: int
@@ -60,7 +62,7 @@ class DomainsResponse(BaseModel):
 
 
 class SetRateRequest(BaseModel):
-    # A category name, or None for automatic (internal or external by domain).
+    # A category name, or None for automatic (by email domain).
     category: Annotated[str, Field(min_length=1, max_length=32)] | None = None
 
 
@@ -140,7 +142,7 @@ async def update_category(request: Request, category_id: ResourceId, body: Categ
     old_name = category.name
     if body.name is not None and body.name != category.name:
         if category.name in AUTOMATIC or body.name in AUTOMATIC:
-            raise HTTPException(status_code=400, detail="internal and external cannot be renamed")
+            raise HTTPException(status_code=400, detail="internal, external and banned cannot be renamed")
         category.name = body.name
     if body.description is not None:
         category.description = body.description or None
@@ -157,8 +159,8 @@ async def delete_category(request: Request, category_id: ResourceId, admin: User
     admin = await lock_admin_actor(db, admin.id, request)
     category = await _locked_category(db, category_id)
     if category.name in AUTOMATIC:
-        raise HTTPException(status_code=400, detail="internal and external cannot be deleted")
-    # Its users go back to automatic (internal or external by domain).
+        raise HTTPException(status_code=400, detail="internal, external and banned cannot be deleted")
+    # Its users go back to automatic (by email domain).
     reset = await db.execute(update(User).where(User.rate_category_id == category.id).values(rate_category_id=None))
     await db.delete(category)
     await _commit(db, "Failed to delete the category")
@@ -178,22 +180,42 @@ async def list_domains(request: Request, admin: User = Depends(get_current_admin
 @limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
 async def replace_domains(request: Request, body: DomainsRequest, admin: User = Depends(get_current_admin),
                           db: AsyncSession = Depends(get_db)):
+    return await _replace_domains(request, body, admin, db, InternalDomain, "internal")
+
+
+@router.get("/banned-domains", response_model=DomainsResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def list_banned_domains(request: Request, admin: User = Depends(get_current_admin),
+                              db: AsyncSession = Depends(get_db)):
+    return DomainsResponse(domains=sorted(await banned_domains(db)))
+
+
+@router.put("/banned-domains", response_model=DomainsResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def replace_banned_domains(request: Request, body: DomainsRequest, admin: User = Depends(get_current_admin),
+                                 db: AsyncSession = Depends(get_db)):
+    return await _replace_domains(request, body, admin, db, BannedDomain, "banned")
+
+
+async def _replace_domains(request: Request, body: DomainsRequest, admin: User, db: AsyncSession,
+                           model: type[InternalDomain] | type[BannedDomain], kind: str) -> DomainsResponse:
     try:
         wanted = {normalize_domain(value) for value in body.domains if value.strip()}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    limit = get_config().rate_categories.max_internal_domains
+    setting = f"max_{kind}_domains"
+    limit = getattr(get_config().rate_categories, setting)
     if len(wanted) > limit:
-        raise HTTPException(status_code=400, detail=f"At most {limit} domains (rate_categories.max_internal_domains)")
+        raise HTTPException(status_code=400, detail=f"At most {limit} domains (rate_categories.{setting})")
     admin = await lock_admin_actor(db, admin.id, request)
-    current = await internal_domains(db)
+    current = set((await db.execute(select(model.domain))).scalars().all())
     removed, added = current - wanted, wanted - current
     if removed:
-        await db.execute(delete(InternalDomain).where(InternalDomain.domain.in_(removed)))
-    db.add_all(InternalDomain(domain=domain) for domain in sorted(added))
-    await _commit(db, "Failed to save the internal domains")
-    logger.info("admin=%s action=set_internal_domains added=%s removed=%s",
-                admin.id, ",".join(sorted(added)), ",".join(sorted(removed)))
+        await db.execute(delete(model).where(model.domain.in_(removed)))
+    db.add_all(model(domain=domain) for domain in sorted(added))
+    await _commit(db, f"Failed to save the {kind} domains")
+    logger.info("admin=%s action=set_%s_domains added=%s removed=%s",
+                admin.id, kind, ",".join(sorted(added)), ",".join(sorted(removed)))
     return DomainsResponse(domains=sorted(wanted))
 
 
@@ -226,7 +248,7 @@ async def set_user_category(request: Request, user_id: ResourceId, body: SetRate
             raise HTTPException(status_code=400, detail=f"Unknown category: {body.category}")
     user.rate_category_id = category.id if category else None
     await _commit(db, "Failed to set the category")
-    rate = rate_of(user, await internal_domains(db), category.name if category else None)
+    rate = rate_of(user, await domain_rules(db), category.name if category else None)
     logger.info("admin=%s action=set_rate_category user_id=%s category=%s",
                 admin.id, user.id, category.name if category else "automatic")
     return UserRateResponse(id=user.id, email=user.email, name=user.name,
