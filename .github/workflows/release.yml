@@ -42,6 +42,11 @@ on:
         required: false
         type: boolean
         default: false
+      amd64_only:
+        description: "Publish the images for amd64 only, for example while an arm64 package lacks a security fix"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -168,6 +173,7 @@ jobs:
       matrix: ${{ fromJSON(needs.scope.outputs.build) }}
     env:
       IMAGE_NAME: ${{ matrix.name }}
+      ARCHITECTURES: ${{ inputs.amd64_only && 'amd64' || 'amd64 arm64' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -179,12 +185,12 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=moby/buildkit:v0.34.0@sha256:b059f8d7226d0b326bc871af489a5dddf65e36af4d20d14251b072974d9ee87c
-      - name: Build amd64 and arm64 into an OCI archive
+      - name: Build every architecture into an OCI archive
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ inputs.amd64_only && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           outputs: type=oci,dest=${{ runner.temp }}/image.tar
           build-args: |
             VERSION=${{ needs.verify.outputs.version }}
@@ -203,7 +209,7 @@ jobs:
             [ "$attempt" -lt 3 ] || exit 1
             sleep 20
           done
-          for arch in amd64 arm64; do
+          for arch in $ARCHITECTURES; do
             # One architecture at a time, digests preserved, so the scanned
             # manifest is the one in the published index (checked below).
             docker run --rm -v "$PWD:/work" "$SKOPEO_IMAGE" copy --quiet --override-os linux \
