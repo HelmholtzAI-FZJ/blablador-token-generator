@@ -57,6 +57,7 @@ from app.courses import (
 )
 from app.api.tokens import TOKEN_DESCRIPTION_MAX_LENGTH, TOKEN_NAME_MAX_LENGTH, manageable_by
 from app.validation import ResourceId, without_unsafe_characters
+from app.paging import count_rows
 from app.rate_limit import limiter, RATE_LIMITS, run_storage, user_or_ip
 from app.logging_config import configure_logging
 from app.body_limit import BodySizeLimitMiddleware
@@ -599,7 +600,7 @@ def form_csrf_valid(request: Request, submitted: str) -> bool:
 
 
 async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, tokens: list[Token],
-                              searched: bool, page: int = 1, has_next: bool = False,
+                              searched: bool, total: int, page: int = 1, has_next: bool = False,
                               search_query: str = ""):
     orphaned = (await db.execute(orphaned_query())).scalars().all()
     return templates.TemplateResponse(request, "admin.html", {
@@ -608,6 +609,7 @@ async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, t
         "orphaned_applications": orphaned,
         "tokens_with_users": [{"token": t, "user": t.reported_user} for t in tokens],
         "searched": searched,
+        "total": total,
         "page": page,
         "has_next": has_next,
         "search_query": search_query,
@@ -639,6 +641,7 @@ async def admin_tokens(
     found = list(result.scalars().all())
     _audit.info("admin=%s action=list_tokens page=%d", admin.id, page)
     return await render_admin_tokens(request, admin, db, found[:page_size], searched=False,
+                               total=await count_rows(db, select(Token)),
                                page=page, has_next=len(found) > page_size)
 
 
@@ -660,12 +663,11 @@ async def admin_token_search(
     page_size = config.admin_panel.token_search_page_size
     term = query.lower()
     owner, creator = aliased(User), aliased(User)
-    result = await db.execute(
+    matching = (
         select(Token)
         .outerjoin(owner, Token.user_id == owner.id)
         .outerjoin(creator, Token.created_by_id == creator.id)
         .outerjoin(Application, Token.application_id == Application.id)
-        .options(joinedload(Token.user), joinedload(Token.application), joinedload(Token.created_by))
         .where(or_(
             Token.token_hash == hash_token(query),
             func.lower(Token.name).contains(term, autoescape=True),
@@ -675,6 +677,10 @@ async def admin_token_search(
             func.lower(creator.name).contains(term, autoescape=True),
             func.lower(creator.email).contains(term, autoescape=True),
         ))
+    )
+    result = await db.execute(
+        matching
+        .options(joinedload(Token.user), joinedload(Token.application), joinedload(Token.created_by))
         .order_by(Token.created_at.desc(), Token.id)
         .offset((page - 1) * page_size)
         .limit(page_size + 1)
@@ -687,6 +693,7 @@ async def admin_token_search(
     # single exact token-value hit.
     paged = page > 1 or has_next
     return await render_admin_tokens(request, admin, db, found, searched=True, page=page,
+                                     total=await count_rows(db, matching),
                                      has_next=has_next, search_query=query if paged else "")
 
 

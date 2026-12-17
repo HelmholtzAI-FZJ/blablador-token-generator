@@ -3,7 +3,7 @@ internal email domains, and the category set for a user."""
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -14,6 +14,7 @@ from app.auth import get_current_admin
 from app.config import get_config
 from app.database import get_db
 from app.models import InternalDomain, RateCategory, User
+from app.paging import TOTAL_HEADER, count_rows
 from app.rate_categories import AUTOMATIC, CATEGORY_NAME_PATTERN, internal_domains, normalize_domain, rate_of
 from app.rate_limit import limiter, user_or_ip
 from app.timeutil import isoformat_utc
@@ -198,13 +199,12 @@ async def replace_domains(request: Request, body: DomainsRequest, admin: User = 
 
 @router.get("/rate-overrides", response_model=list[UserRateResponse])
 @limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
-async def list_overrides(request: Request, admin: User = Depends(get_current_admin),
+async def list_overrides(request: Request, response: Response, admin: User = Depends(get_current_admin),
                          db: AsyncSession = Depends(get_db)):
     """Users whose category was set by hand."""
-    rows = await db.execute(
-        select(User, RateCategory.name).join(RateCategory, RateCategory.id == User.rate_category_id)
-        .order_by(RateCategory.name, User.email).limit(1000)
-    )
+    query = select(User, RateCategory.name).join(RateCategory, RateCategory.id == User.rate_category_id)
+    rows = await db.execute(query.order_by(RateCategory.name, User.email).limit(1000))
+    response.headers[TOTAL_HEADER] = str(await count_rows(db, query))
     return [UserRateResponse(id=user.id, email=user.email, name=user.name, rate_category=name,
                              rate_automatic=False) for user, name in rows.all()]
 

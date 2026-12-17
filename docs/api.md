@@ -335,7 +335,9 @@ may join one with its link.
 ## Administration
 
 Administrator session plus `X-CSRF-Token`, as above. Lists are paged with
-`page` (from 1) and `page_size` (1–100, default 20).
+`page` (from 1) and `page_size` (1–100, default 20). The `X-Total-Count`
+response header of the token, application, course, user and rate-override
+lists is the number of items on all pages, after any search or filter.
 
 | Method and path | Body | Result |
 | --- | --- | --- |

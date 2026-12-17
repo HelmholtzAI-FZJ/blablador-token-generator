@@ -31,6 +31,7 @@ from app.access import (
     access_of, admin_from_other_roles, apply_access_change, is_last_admin, refuse_removing_last_admin,
 )
 from app.memberships import notify_orphaned, orphan_applications_left_by, orphaned_query
+from app.paging import TOTAL_HEADER, count_rows
 from app.rate_limit import limiter, RATE_LIMITS, user_or_ip
 from app.cookies import SESSION_COOKIE
 from app.timeutil import isoformat_utc, utcnow
@@ -181,6 +182,7 @@ class RestoreOAuthRequest(BaseModel):
 @limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
 async def list_all_tokens(
     request: Request,
+    response: Response,
     page: int = Query(1, ge=1, le=MAX_PAGE),
     page_size: int = Query(20, ge=1, le=MAX_PAGE_SIZE),
     admin: User = Depends(get_current_admin),
@@ -195,6 +197,7 @@ async def list_all_tokens(
         .limit(page_size)
     )
     tokens = result.scalars().all()
+    response.headers[TOTAL_HEADER] = str(await count_rows(db, select(Token)))
     logger.info("admin=%s action=list_tokens page=%d", admin.id, page)
 
     return [
@@ -316,7 +319,7 @@ async def list_users(
     """Accounts with a pending teacher request first, then newest first; q matches part of the email, name or OAuth
     subject, ignoring case."""
     offset = (page - 1) * page_size
-    query = select(User).options(selectinload(User.roles), selectinload(User.rate_category))
+    query = select(User)
     search = (q or "").strip().lower()
     if search:
         query = query.where(or_(
@@ -326,12 +329,14 @@ async def list_users(
         ))
     result = await db.execute(
         query
+        .options(selectinload(User.roles), selectinload(User.rate_category))
         .order_by(User.teacher_requested_at.is_(None), User.created_at.desc(), User.id.desc())
         .offset(offset)
         .limit(page_size + 1)
     )
     users = result.scalars().all()
     response.headers["X-Has-More"] = "true" if len(users) > page_size else "false"
+    response.headers[TOTAL_HEADER] = str(await count_rows(db, query))
     users = users[:page_size]
     logger.info("admin=%s action=list_users page=%d searched=%s", admin.id, page, bool(search))
 
@@ -925,11 +930,12 @@ async def list_courses(
     admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    query = select(Course).options(joinedload(Course.teacher))
+    query = select(Course)
     if quota_status is not None:
         query = query.where(Course.quota_status == quota_status)
     courses = (await db.execute(
         query
+        .options(joinedload(Course.teacher))
         .order_by(
             Course.quota_status.not_in([QUOTA_PENDING, QUOTA_TEACHER_REQUEST]),
             Course.ends_at.desc(), Course.id,
@@ -937,6 +943,7 @@ async def list_courses(
         .offset((page - 1) * page_size).limit(page_size + 1)
     )).scalars().all()
     response.headers["X-Has-More"] = "true" if len(courses) > page_size else "false"
+    response.headers[TOTAL_HEADER] = str(await count_rows(db, query))
     logger.info("admin=%s action=list_courses page=%d", admin.id, page)
     return [admin_course_response(c) for c in courses[:page_size]]
 
@@ -1059,7 +1066,7 @@ async def list_applications(
 ):
     """Every application, orphaned first, then by name; q matches part of
     the name or of a member's email, ignoring case."""
-    query = select(Application).options(selectinload(Application.members))
+    query = select(Application)
     search = (q or "").strip().lower()
     if search:
         member_match = select(ApplicationMember.application_id).where(
@@ -1070,10 +1077,12 @@ async def list_applications(
             Application.id.in_(member_match),
         ))
     applications = (await db.execute(
-        query.order_by(Application.orphaned_at.is_(None), Application.name, Application.id)
+        query.options(selectinload(Application.members))
+        .order_by(Application.orphaned_at.is_(None), Application.name, Application.id)
         .offset((page - 1) * page_size).limit(page_size + 1)
     )).scalars().all()
     response.headers["X-Has-More"] = "true" if len(applications) > page_size else "false"
+    response.headers[TOTAL_HEADER] = str(await count_rows(db, query))
     applications = applications[:page_size]
     now = utcnow()
     counts = {}

@@ -22,6 +22,7 @@ async function loadCategories() {
     const tbody = document.getElementById('categoriesTableBody');
     try {
         const categories = await fetchJson('/api/admin/rate-categories');
+        setCount('categories', categories.length);
         tbody.innerHTML = categories.map(category => `
             <tr>
                 <td><span class="badge badge-role">${escapeHtml(category.name)}</span>${category.automatic ? ' <small>automatic</small>' : ''}</td>
@@ -33,6 +34,7 @@ async function loadCategories() {
                 </td>
             </tr>`).join('');
     } catch (error) {
+        setCount('categories', null);
         tbody.innerHTML = '<tr><td colspan="4" class="empty">Failed to load categories</td></tr>';
     }
 }
@@ -90,11 +92,17 @@ async function deleteCategory(id, name, users) {
     loadOverrides();
 }
 
+function showDomains(domains) {
+    document.getElementById('internalDomains').value = domains.join('\n');
+    setCount('domains', domains.length);
+}
+
 async function loadDomains() {
     try {
         const result = await fetchJson('/api/admin/internal-domains');
-        document.getElementById('internalDomains').value = result.domains.join('\n');
+        showDomains(result.domains);
     } catch (error) {
+        setCount('domains', null);
         alert('Loading the internal domains failed: ' + error.message);
     }
 }
@@ -111,14 +119,17 @@ document.getElementById('domainsForm').addEventListener('submit', async (event) 
         alert('Saving the domains failed: ' + await errorMessage(response));
         return;
     }
-    document.getElementById('internalDomains').value = (await response.json()).domains.join('\n');
+    showDomains((await response.json()).domains);
     alert('Internal domains saved.');
 });
 
 async function loadOverrides() {
     const tbody = document.getElementById('overridesTableBody');
     try {
-        const users = await fetchJson('/api/admin/rate-overrides');
+        const response = await fetch('/api/admin/rate-overrides');
+        if (!response.ok) throw new Error(await errorMessage(response));
+        const users = await response.json();
+        setCount('overrides', response.headers.get('X-Total-Count'));
         tbody.innerHTML = users.length === 0
             ? '<tr><td colspan="4" class="empty">None: every user is internal or external by email domain</td></tr>'
             : users.map(user => `
@@ -132,6 +143,7 @@ async function loadOverrides() {
                 </td>
             </tr>`).join('');
     } catch (error) {
+        setCount('overrides', null);
         tbody.innerHTML = '<tr><td colspan="4" class="empty">Failed to load users</td></tr>';
     }
 }

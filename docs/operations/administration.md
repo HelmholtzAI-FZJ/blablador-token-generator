@@ -51,6 +51,9 @@ and must not be on the block list.
 
 OAuth accounts cannot have passwords.
 
+The heading of each list shows how many items it has on all pages; after a
+search, how many match.
+
 ## Tokens tab
 
 Lists every token, newest first, 100 per page (`admin_panel.token_page_size`), with its owner. Administrators
