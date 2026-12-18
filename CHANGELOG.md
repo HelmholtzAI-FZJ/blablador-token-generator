@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.12.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.11.1...v1.12.0) (2026-12-18)
+
+
+### Added
+
+* **courses:** allow courses of up to 100 days ([#93](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/93)) ([6ead09e](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/6ead09eb78d637d82f084dd9ba7c840dfceabdda))
+
 ## [1.11.1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.11.0...v1.11.1) (2026-12-17)
 
 
