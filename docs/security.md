@@ -33,7 +33,7 @@ account holds a bounded number of tokens.
 role for one course (by approving a request or with Make Teacher), and it ends
 two days after that course, so teaching rights do not accumulate. Teachers run
 one course at a time each by default, after accepting versioned terms. A course
-lasts at most 21 days and has at most 60 seats by default. Students must sign
+lasts at most 100 days and has at most 60 seats by default. Students must sign
 in; each gets one course token (`<prefix>-course-<hex>`) that validation refuses
 before the course starts, after it ends and once it is closed, that cannot be
 renewed or rotated, and whose every use is counted so the teacher can spot a

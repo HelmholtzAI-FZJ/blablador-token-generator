@@ -21,7 +21,7 @@ Decide on:
 
 - **Dates.** The first and last day of the course. Student keys work from
   00:00 UTC on the first day until the end of the last day (UTC), and not
-  outside that window. A course lasts at most 21 days and may start up to
+  outside that window. A course lasts at most 100 days and may start up to
   180 days ahead (the defaults; your service may differ).
 - **Seats.** How many students, including a few spares for late arrivals.
   At most 60 by default. You can raise the number while the course runs, up
