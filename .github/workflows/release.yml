@@ -102,7 +102,7 @@ jobs:
           # merges, so CI on that commit may still be running. Wait for it, then
           # refuse if it never passed.
           for attempt in $(seq 1 60); do
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&status=success" --jq '.total_count')
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&event=push" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
             [ "$passed" -gt 0 ] && break
             [ "$attempt" -lt 60 ] || fail "CI has not passed for $sha on main; fix CI, then dispatch this workflow again"
             sleep 20
