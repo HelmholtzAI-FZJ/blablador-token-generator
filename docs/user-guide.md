@@ -105,7 +105,7 @@ and you are mailed when its quota is approved or rejected.
 1. Enter the course name, a description (required; students see it on the
    join page), optionally a link to the course's web page, the first and last day, the number of seats and
    the quota you need (tokens per student and for the whole course; leave
-   empty for no limit), and accept the terms. A course lasts at most 21 days
+   empty for no limit), and accept the terms. A course lasts at most 100 days
    and has at most 60 seats by default; you can run one course at a time.
    An administrator approves the quota, possibly changed, or rejects it with
    a note; after a rejection, **Request quota** asks again. Students can get

@@ -130,7 +130,7 @@ courses:
   # Teachers (granted by an admin) share a join link; each student who signs
   # in and opens it gets one token, valid for the course's dates only.
   enabled: false
-  max_days: 21
+  max_days: 100
   max_seats: 60
   max_active_per_teacher: 1
   max_days_ahead: 180

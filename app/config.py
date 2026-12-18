@@ -276,7 +276,7 @@ class CourseConfig(SecurityConfigModel):
     who signs in and opens it gets one token that ends with the course."""
     enabled: bool = False
     # Longest course, first to last day inclusive.
-    max_days: int = Field(21, ge=1, le=365)
+    max_days: int = Field(100, ge=1, le=365)
     max_seats: int = Field(60, ge=1, le=1000)
     max_active_per_teacher: int = Field(1, ge=1, le=100)
     # How far ahead a course may be scheduled.

@@ -284,7 +284,7 @@ end of the last day. See the [user guide](user-guide.md#courses).
 | Key | Default | Description |
 | --- | --- | --- |
 | `enabled` | `false` | Offer courses. While false the course pages and API answer 404. |
-| `max_days` | `21` | Longest course, first to last day inclusive. |
+| `max_days` | `100` | Longest course, first to last day inclusive. |
 | `max_seats` | `60` | Most seats a course may have. A claimed seat is never given back. |
 | `max_active_per_teacher` | `1` | Courses a teacher may run (scheduled or running, not closed) at once. |
 | `max_days_ahead` | `180` | How far ahead a course may start. |

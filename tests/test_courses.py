@@ -199,7 +199,7 @@ def test_only_teachers_create_courses(client):
 @pytest.mark.parametrize("changes, detail", [
     ({"accept_terms": False}, "Accept the course terms"),
     ({"max_seats": 61}, "at most 60 seats"),
-    ({"ends_on": (utcnow().date() + timedelta(days=21)).isoformat()}, "at most 21 days"),
+    ({"ends_on": (utcnow().date() + timedelta(days=100)).isoformat()}, "at most 100 days"),
     ({"ends_on": (utcnow().date() - timedelta(days=1)).isoformat()}, "end on or after"),
     ({"starts_on": (utcnow().date() - timedelta(days=5)).isoformat(),
       "ends_on": (utcnow().date() - timedelta(days=2)).isoformat()}, "end in the future"),

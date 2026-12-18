@@ -280,7 +280,7 @@ config:
     new_user_admin_mail: true
   courses:
     enabled: false
-    max_days: 21
+    max_days: 100
     max_seats: 60
     max_active_per_teacher: 1
     max_days_ahead: 180
