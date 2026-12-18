@@ -2,7 +2,7 @@
 
 ## Sign in
 
-Open the service and choose **Login with JSC Login**. You are sent to the
+Open the service and choose **Login**. You are sent to the
 identity provider and back. The first sign-in creates your account; your name
 and (verified) email address are taken from the identity provider.
 
