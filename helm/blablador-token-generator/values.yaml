@@ -104,6 +104,10 @@ coursePurge:
 # application and the expiry-reminder Job. Never put the password in values.
 smtpPasswordSecret: ''
 smtpPasswordSecretKey: password
+# Secret holding the token the API gateway sends to fetch the model-access
+# policy, injected as MODEL_ACCESS_GATEWAY_TOKEN. Empty disables the endpoint.
+modelAccessGatewayTokenSecret: ''
+modelAccessGatewayTokenSecretKey: token
 redis:
   enabled: true
   password: ''
@@ -256,6 +260,9 @@ config:
     token_search_page_size: 50
   roles:
     max_roles: 50
+  model_access:
+    max_patterns: 100
+    max_domains: 200
   rate_categories:
     max_categories: 50
     max_internal_domains: 200

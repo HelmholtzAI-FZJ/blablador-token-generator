@@ -4,7 +4,7 @@ The built-in admin and teacher roles are listed too; they are the users'
 flags and cannot be renamed, changed or deleted.
 """
 import logging
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StrictBool, field_validator
@@ -18,7 +18,9 @@ from app.api.admin import ADMIN_RATE_LIMIT, UserResponse, defined_roles_of, lock
 from app.auth import get_current_admin
 from app.config import get_config
 from app.database import get_db
-from app.models import Role, User, user_roles
+from app.model_access import ALL, join_patterns, normalize_pattern, split_patterns
+from app.models import Role, RoleDomain, User, user_roles
+from app.rate_categories import normalize_domain
 from app.rate_limit import limiter, user_or_ip
 from app.roles import BUILTIN_ADMIN, BUILTIN_ROLES, BUILTIN_TEACHER, ROLE_NAME_PATTERN
 from app.timeutil import isoformat_utc
@@ -34,6 +36,31 @@ def _role_name(value: str) -> str:
     return value
 
 
+def _patterns(values: list[str] | None) -> list[str] | None:
+    if values is None:
+        return None
+    patterns = list(dict.fromkeys(normalize_pattern(value) for value in values if value.strip()))
+    limit = get_config().model_access.max_patterns
+    if len(patterns) > limit:
+        raise ValueError(f"At most {limit} model patterns per role (model_access.max_patterns)")
+    return patterns
+
+
+def _domains(values: list[str] | None) -> list[str] | None:
+    if values is None:
+        return None
+    domains = sorted({normalize_domain(value) for value in values if value.strip()})
+    limit = get_config().model_access.max_domains
+    if len(domains) > limit:
+        raise ValueError(f"At most {limit} domains per role (model_access.max_domains)")
+    return domains
+
+
+ModelAccess = Literal["all", "allow", "deny"]
+Patterns = list[Annotated[str, Field(max_length=200)]]
+Domains = list[Annotated[str, Field(max_length=260)]]
+
+
 class RoleResponse(BaseModel):
     """id is the name for a built-in role."""
     id: str
@@ -43,6 +70,12 @@ class RoleResponse(BaseModel):
     grants_teaching: bool
     builtin: bool
     user_count: int
+    # Which models the API gateway shows holders: all, only those matching
+    # model_patterns (allow) or all but those (deny).
+    model_access: ModelAccess = ALL
+    model_patterns: list[str] = []
+    # Users at these email domains, or below them, hold the role at the gateway.
+    domains: list[str] = []
     created_at: str | None = None
 
 
@@ -51,11 +84,17 @@ class CreateRoleRequest(BaseModel):
     description: Annotated[str, Field(max_length=255), DisplayText] | None = None
     grants_admin: StrictBool = False
     grants_teaching: StrictBool = False
+    model_access: ModelAccess = ALL
+    model_patterns: Patterns = Field([], max_length=1000)
+    domains: Domains = Field([], max_length=10000)
 
     @field_validator("name")
     @classmethod
     def check_name(cls, value: str | None) -> str | None:
         return None if value is None else _role_name(value)
+
+    _check_patterns = field_validator("model_patterns")(_patterns)
+    _check_domains = field_validator("domains")(_domains)
 
 
 class UpdateRoleRequest(BaseModel):
@@ -63,11 +102,17 @@ class UpdateRoleRequest(BaseModel):
     description: Annotated[str, Field(max_length=255), DisplayText] | None = None
     grants_admin: StrictBool | None = None
     grants_teaching: StrictBool | None = None
+    model_access: ModelAccess | None = None
+    model_patterns: Patterns | None = Field(None, max_length=1000)
+    domains: Domains | None = Field(None, max_length=10000)
 
     @field_validator("name")
     @classmethod
     def check_name(cls, value: str | None) -> str | None:
         return None if value is None else _role_name(value)
+
+    _check_patterns = field_validator("model_patterns")(_patterns)
+    _check_domains = field_validator("domains")(_domains)
 
 
 class SetUserRolesRequest(BaseModel):
@@ -81,12 +126,31 @@ BUILTIN_DESCRIPTIONS = {
 }
 
 
-def _response(role: Role, user_count: int) -> RoleResponse:
+def _response(role: Role, user_count: int, domains: list[str]) -> RoleResponse:
     return RoleResponse(
         id=role.id, name=role.name, description=role.description, grants_admin=role.grants_admin,
         grants_teaching=role.grants_teaching, builtin=False, user_count=user_count,
-        created_at=isoformat_utc(role.created_at),
+        model_access=role.model_access or ALL, model_patterns=split_patterns(role.model_patterns),
+        domains=domains, created_at=isoformat_utc(role.created_at),
     )
+
+
+async def _domains_of(db: AsyncSession, role_id: str) -> list[str]:
+    result = await db.execute(select(RoleDomain.domain).where(RoleDomain.role_id == role_id)
+                              .order_by(RoleDomain.domain))
+    return list(result.scalars().all())
+
+
+async def _set_domains(db: AsyncSession, role_id: str, domains: list[str]) -> None:
+    await db.execute(delete(RoleDomain).where(RoleDomain.role_id == role_id))
+    if domains:
+        await db.execute(insert(RoleDomain), [{"role_id": role_id, "domain": domain} for domain in domains])
+
+
+def _check_rule(mode: str, patterns: list[str]) -> None:
+    if mode == "allow" and not patterns:
+        # Allowed to see nothing is a ban; the Rates tab bans users.
+        raise HTTPException(status_code=400, detail="A role showing only some models needs at least one pattern")
 
 
 async def _locked_role(db: AsyncSession, role_id: str) -> Role:
@@ -138,12 +202,17 @@ async def list_roles(
         select(user_roles.c.role_id, func.count()).group_by(user_roles.c.role_id)
     )).all())
     roles = (await db.execute(select(Role).order_by(Role.name))).scalars().all()
+    domains: dict[str, list[str]] = {}
+    for role_id, domain in (await db.execute(
+        select(RoleDomain.role_id, RoleDomain.domain).order_by(RoleDomain.domain)
+    )).all():
+        domains.setdefault(role_id, []).append(domain)
     return [
         RoleResponse(id=BUILTIN_ADMIN, name=BUILTIN_ADMIN, description=BUILTIN_DESCRIPTIONS[BUILTIN_ADMIN],
                      grants_admin=True, grants_teaching=False, builtin=True, user_count=admins),
         RoleResponse(id=BUILTIN_TEACHER, name=BUILTIN_TEACHER, description=BUILTIN_DESCRIPTIONS[BUILTIN_TEACHER],
                      grants_admin=False, grants_teaching=True, builtin=True, user_count=teachers),
-        *(_response(role, counts.get(role.id, 0)) for role in roles),
+        *(_response(role, counts.get(role.id, 0), domains.get(role.id, [])) for role in roles),
     ]
 
 
@@ -162,13 +231,19 @@ async def create_role(
         raise HTTPException(status_code=400, detail=f"At most {limit} roles can be defined (roles.max_roles)")
     if await db.scalar(select(func.count()).select_from(Role).where(Role.name == body.name)):
         raise HTTPException(status_code=409, detail="A role with this name already exists")
+    _check_rule(body.model_access, body.model_patterns)
     role = Role(name=body.name, description=body.description or None,
-                grants_admin=body.grants_admin, grants_teaching=body.grants_teaching)
+                grants_admin=body.grants_admin, grants_teaching=body.grants_teaching,
+                model_access=body.model_access, model_patterns=join_patterns(body.model_patterns))
     db.add(role)
+    await db.flush()
+    await _set_domains(db, role.id, body.domains)
     await _commit(db, "Failed to create role")
-    logger.info("admin=%s action=create_role role_id=%s name=%s grants_admin=%s grants_teaching=%s",
-                admin.id, role.id, role.name, role.grants_admin, role.grants_teaching)
-    return _response(role, 0)
+    logger.info("admin=%s action=create_role role_id=%s name=%s grants_admin=%s grants_teaching=%s "
+                "model_access=%s model_patterns=%d domains=%d",
+                admin.id, role.id, role.name, role.grants_admin, role.grants_teaching,
+                role.model_access, len(body.model_patterns), len(body.domains))
+    return _response(role, 0, body.domains)
 
 
 @router.patch("/roles/{role_id}", response_model=RoleResponse)
@@ -203,14 +278,23 @@ async def update_role(
         role.grants_admin = body.grants_admin
     if body.grants_teaching is not None:
         role.grants_teaching = body.grants_teaching
+    if body.model_access is not None:
+        role.model_access = body.model_access
+    if body.model_patterns is not None:
+        role.model_patterns = join_patterns(body.model_patterns)
+    _check_rule(role.model_access, split_patterns(role.model_patterns))
+    if body.domains is not None:
+        await _set_domains(db, role.id, body.domains)
     granted, closed = await _apply_to_holders(db, holders, before)
+    domains = await _domains_of(db, role.id)
     await _commit(db, "Failed to update role")
     logger.info("admin=%s action=update_role role_id=%s name=%s grants_admin=%s grants_teaching=%s "
-                "holders=%d courses_closed=%d",
-                admin.id, role.id, role.name, role.grants_admin, role.grants_teaching, len(holders), closed)
+                "model_access=%s model_patterns=%d domains=%d holders=%d courses_closed=%d",
+                admin.id, role.id, role.name, role.grants_admin, role.grants_teaching, role.model_access,
+                len(split_patterns(role.model_patterns)), len(domains), len(holders), closed)
     for user in granted:
         course_mail.teacher_role_granted(user)
-    return _response(role, len(holders))
+    return _response(role, len(holders), domains)
 
 
 @router.delete("/roles/{role_id}")
@@ -230,6 +314,7 @@ async def delete_role(
     if role.grants_admin:
         await refuse_removing_last_admin(db, await _losing_admin(db, holders, role.id))
     await db.execute(delete(user_roles).where(user_roles.c.role_id == role.id))
+    await db.execute(delete(RoleDomain).where(RoleDomain.role_id == role.id))
     await db.delete(role)
     _, closed = await _apply_to_holders(db, holders, before)
     await _commit(db, "Failed to delete role")

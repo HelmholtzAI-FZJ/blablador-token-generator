@@ -49,7 +49,7 @@ ADOPTION_TOLERATED = {("add_index", "ix_tokens_user_id"), ("add_index", "ix_revo
 # Tables and columns later revisions create.
 ADDED_TABLES = {"applications", "application_members", "courses", "course_seats", "course_invitations",
                 "roles", "user_roles", "key_requests", "rate_categories", "internal_domains",
-                "linked_logins", "admin_mail_opt_outs", "banned_domains"}
+                "linked_logins", "admin_mail_opt_outs", "banned_domains", "role_domains"}
 ADDED_COLUMNS = {("tokens", "application_id"), ("tokens", "created_by_id"), ("users", "email_verified"),
                  ("tokens", "expiry_notified_days"), ("tokens", "expiry_notified_at"),
                  ("tokens", "course_id"), ("tokens", "use_count"), ("users", "is_teacher"),

@@ -190,6 +190,14 @@ class RolesConfig(SecurityConfigModel):
     max_roles: int = Field(50, ge=1, le=1000)
 
 
+class ModelAccessConfig(SecurityConfigModel):
+    """Which models roles let the API gateway show (Roles tab). The gateway
+    fetches the policy with gateway_token; empty disables the endpoint."""
+    gateway_token: str = ""
+    max_patterns: int = Field(100, ge=1, le=1000)
+    max_domains: int = Field(200, ge=1, le=10000)
+
+
 class RateCategoriesConfig(SecurityConfigModel):
     """Rate categories the API gateway applies to users, and the internal
     and banned email domains; all are edited in the admin panel (Rates tab)."""
@@ -372,6 +380,7 @@ class Config(SecurityConfigModel):
     admin_panel: AdminPanelConfig = AdminPanelConfig()
     roles: RolesConfig = RolesConfig()
     rate_categories: RateCategoriesConfig = RateCategoriesConfig()
+    model_access: ModelAccessConfig = ModelAccessConfig()
     smtp: SmtpConfig = SmtpConfig()
     notifications: NotificationsConfig = NotificationsConfig()
     courses: CourseConfig = CourseConfig()
@@ -428,6 +437,9 @@ class Config(SecurityConfigModel):
                 )
         if self.app.token_hash_key.strip() == self.app.secret_key.strip():
             raise ValueError("token_hash_key must differ from secret_key")
+        gateway_token = self.model_access.gateway_token.strip()
+        if gateway_token and len(gateway_token) < 32:
+            raise ValueError("model_access.gateway_token must be at least 32 characters long")
         if self.app.admin_jwt_expiration_hours > self.app.jwt_expiration_hours:
             raise ValueError("Admin sessions must not outlive ordinary sessions")
         if self.app.log_level.upper() not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
@@ -548,6 +560,10 @@ def get_config() -> Config:
     oauth_client_secret = os.environ.get("OAUTH_CLIENT_SECRET")
     if oauth_client_secret:
         config.oauth.client_secret = oauth_client_secret
+
+    gateway_token = os.environ.get("MODEL_ACCESS_GATEWAY_TOKEN")
+    if gateway_token:
+        config.model_access.gateway_token = gateway_token
 
     smtp_password = os.environ.get("SMTP_PASSWORD")
     if smtp_password:

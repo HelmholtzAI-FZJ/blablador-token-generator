@@ -592,6 +592,17 @@ function grantsText(role) {
     return grants.length ? grants.join(', ') : 'label only';
 }
 
+function modelsText(role) {
+    const patterns = escapeHtml((role.model_patterns || []).join(', '));
+    if (role.model_access === 'allow') return `only ${patterns}`;
+    if (role.model_access === 'deny') return `all except ${patterns}`;
+    return '<span style="color:#999;">all</span>';
+}
+
+function lines(id) {
+    return document.getElementById(id).value.split('\n').map(line => line.trim()).filter(Boolean);
+}
+
 async function loadRoles() {
     const tbody = document.getElementById('rolesTableBody');
     try {
@@ -602,6 +613,8 @@ async function loadRoles() {
                 <td><span class="badge ${role.name === 'admin' ? 'badge-admin' : 'badge-role'}">${escapeHtml(role.name)}</span>${role.builtin ? ' <small>built-in</small>' : ''}</td>
                 <td>${escapeHtml(role.description || '')}</td>
                 <td>${grantsText(role)}</td>
+                <td>${modelsText(role)}</td>
+                <td>${escapeHtml((role.domains || []).join(', '))}</td>
                 <td>${role.user_count}</td>
                 <td>${role.builtin ? '' : `
                     <button class="btn btn-small" data-action="edit-role" data-role="${escapeHtml(JSON.stringify(role))}">Edit</button>
@@ -611,7 +624,7 @@ async function loadRoles() {
         `).join('');
     } catch (error) {
         setCount('roles', null);
-        tbody.innerHTML = '<tr><td colspan="5" class="empty">Failed to load roles</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="empty">Failed to load roles</td></tr>';
     }
 }
 
@@ -621,6 +634,9 @@ function editRole(role) {
     document.getElementById('roleDescription').value = role.description || '';
     document.getElementById('roleGrantsAdmin').checked = role.grants_admin;
     document.getElementById('roleGrantsTeaching').checked = role.grants_teaching;
+    document.getElementById('roleModelAccess').value = role.model_access || 'all';
+    document.getElementById('roleModelPatterns').value = (role.model_patterns || []).join('\n');
+    document.getElementById('roleDomains').value = (role.domains || []).join('\n');
     document.getElementById('roleFormTitle').textContent = `Edit Role ${role.name}`;
     document.getElementById('roleSubmit').textContent = 'Save Role';
     document.getElementById('roleCancel').style.display = '';
@@ -643,6 +659,9 @@ document.getElementById('roleForm').addEventListener('submit', async (event) => 
         description: document.getElementById('roleDescription').value.trim(),
         grants_admin: document.getElementById('roleGrantsAdmin').checked,
         grants_teaching: document.getElementById('roleGrantsTeaching').checked,
+        model_access: document.getElementById('roleModelAccess').value,
+        model_patterns: lines('roleModelPatterns'),
+        domains: lines('roleDomains'),
     };
     if (id && !confirm(`Save role ${body.name}? Changes apply to everyone holding it; sessions end if administration changes, and courses close if teaching is removed.`)) return;
     const response = await fetch(id ? `/api/admin/roles/${encodeURIComponent(id)}` : '/api/admin/roles', {

@@ -363,9 +363,9 @@ lists is the number of items on all pages, after any search or filter.
 | `POST /api/admin/users/{id}/teacher-request/approve` | optional `{"student_limit", "course_limit", "rate_k"}` | Approves an open request: gives the teacher role until `courses.teacher_role_grace_days` after the requested course ends and approves the course; a limit left out takes the request, `null` means no limit. Mails the user. `409` without an open request, or for a request that names no course (from before courses were required) |
 | `POST /api/admin/users/{id}/teacher-request/deny` | optional `{"note"}` | Denies an open request and closes its course; mails the user, with the note |
 | `PUT /api/admin/users/{id}/roles` | `{"roles": ["admin", "operator", ...]}` | Replaces every role the account holds, built-in and defined; same effects as `PATCH` on a change of administration or teaching. Adding `teacher` to an account without it is refused (`400`): use `POST .../teacher` |
-| `GET /api/admin/roles` | | The built-in roles (`admin`, `teacher`; `id` is the name), then the defined ones: `id`, `name`, `description`, `grants_admin`, `grants_teaching`, `builtin`, `user_count`, `created_at` |
-| `POST /api/admin/roles` | `{"name", "description", "grants_admin", "grants_teaching"}` | Defines a role; names are lowercase slugs, at most `roles.max_roles` roles |
-| `PATCH /api/admin/roles/{id}` | any of `name`, `description`, `grants_admin`, `grants_teaching` | Changes a defined role; applies to everyone holding it |
+| `GET /api/admin/roles` | | The built-in roles (`admin`, `teacher`; `id` is the name), then the defined ones: `id`, `name`, `description`, `grants_admin`, `grants_teaching`, `builtin`, `user_count`, `model_access` (`all`, `allow` or `deny`), `model_patterns`, `domains`, `created_at` |
+| `POST /api/admin/roles` | `{"name", "description", "grants_admin", "grants_teaching", "model_access", "model_patterns", "domains"}` | Defines a role; names are lowercase slugs, at most `roles.max_roles` roles. `model_access` `allow` shows the role's holders only the models matching `model_patterns` (globs with `*` and `?`, case ignored; at least one), `deny` all but those, `all` (default) every model. Users at the `domains`, or below them, hold the role at the gateway |
+| `PATCH /api/admin/roles/{id}` | any of `name`, `description`, `grants_admin`, `grants_teaching`, `model_access`, `model_patterns`, `domains` | Changes a defined role; applies to everyone holding it |
 | `DELETE /api/admin/roles/{id}` | | Deletes a defined role and takes it from everyone holding it |
 | `GET /api/admin/rate-categories` | | Rate categories: `id`, `name`, `description`, `automatic` (`internal`, `external` and `banned`, which cannot be renamed or deleted), `user_count` (users it was set for by hand), `created_at` |
 | `POST /api/admin/rate-categories` | `{"name", "description"}` | Creates a category; names are lowercase slugs, at most `rate_categories.max_categories`. `409` if the name exists |
@@ -419,3 +419,28 @@ usually controls a whole /64. All values are
 
 Many people can share one address (campus NAT, VPN, a course). If they hit the
 per-address limits, raise `preauth` and `pages` rather than disabling limits.
+
+## Gateway
+
+`GET /api/v1/gateway/model-access`, with `Authorization: Bearer
+<model_access.gateway_token>`, returns which models the API gateway shows
+whom (see [`model_access`](configuration.md#model_access)). `404` while no
+gateway token is configured, `401` for a wrong one.
+
+```json
+{
+  "version": 1,
+  "roles": {
+    "esa": {"mode": "allow", "models": ["eve*"]},
+    "company": {"mode": "deny", "models": ["*-research-*"]}
+  },
+  "domains": {"esa.int": ["esa"], "acme.com": ["company"]},
+  "users": {"someone@example.com": ["company"]}
+}
+```
+
+Only roles that restrict models are listed. A user holds the roles listed
+for their lowercased email and for their email's domain and each parent
+domain; a model is shown when every one of them permits it: `allow` when a
+pattern matches the model name, `deny` when none does. Patterns are globs
+(`*`, `?`) matched against the lowercased model name.
