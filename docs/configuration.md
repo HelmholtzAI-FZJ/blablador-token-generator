@@ -124,7 +124,7 @@ login.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `name` | `Login` | Name on the sign-in button ("Login with …"), e.g. `JSC Login`. |
+| `name` | `Login` | Name of the identity provider shown in the account settings, e.g. `JSC Login`. |
 | `description` | `Authenticate to create and manage API tokens for your applications.` | Text on the start page. |
 
 ## `local`

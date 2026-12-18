@@ -43,7 +43,7 @@ course you asked for.
 ## 1. Request the teacher role
 
 Sign in to the token service (for Jülich,
-`https://token.blablador.fz-juelich.de`) with **Login with JSC Login**. On the
+`https://token.blablador.fz-juelich.de`) with **Login**. On the
 dashboard, find **Teaching a course?** and fill in:
 
 - the course name,
