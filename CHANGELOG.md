@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.14.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.13.1...v1.14.0) (2026-12-18)
+
+
+### Added
+
+* **gateway:** publish rate categories to the API gateway ([#100](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/100)) ([2ef4f19](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/2ef4f1997a5345b3da2979d3716944581d57c8c0))
+
 ## [1.13.1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.13.0...v1.13.1) (2026-12-18)
 
 
