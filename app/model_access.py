@@ -14,7 +14,8 @@ from collections import defaultdict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Role, RoleDomain, User, user_roles
+from app.models import RateCategory, Role, RoleDomain, User, user_roles
+from app.rate_categories import banned_domains, internal_domains
 
 ALL = "all"
 ALLOW = "allow"
@@ -58,8 +59,24 @@ def permits(mode: str, patterns: list[str], model: str) -> bool:
     return True
 
 
+async def gateway_rates(db: AsyncSession) -> dict:
+    """Who the gateway throttles how: categories set by hand, by email, and
+    the domains that make users banned (with their subdomains) or internal.
+    Everyone else is external. A category set by hand wins over the domains."""
+    users = (await db.execute(
+        select(User.email, RateCategory.name).join(RateCategory, RateCategory.id == User.rate_category_id)
+        .order_by(User.email)
+    )).all()
+    return {
+        "users": {email.strip().lower(): name for email, name in users if email and email.strip()},
+        "banned_domains": sorted(await banned_domains(db)),
+        "internal_domains": sorted(await internal_domains(db)),
+    }
+
+
 async def gateway_policy(db: AsyncSession) -> dict:
-    """The restricting roles, the domains and the users holding them.
+    """The restricting roles, the domains and the users holding them, and
+    the rate categories (see gateway_rates).
 
     Roles that restrict nothing are left out: holding them changes nothing."""
     roles = (await db.execute(
@@ -72,6 +89,7 @@ async def gateway_policy(db: AsyncSession) -> dict:
                   for role in roles},
         "domains": {},
         "users": {},
+        "rates": await gateway_rates(db),
     }
     if not by_id:
         return policy
