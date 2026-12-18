@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.13.1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.13.0...v1.13.1) (2026-12-18)
+
+
+### Fixed
+
+* **ui:** label the sign-in button "Login" ([#98](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/98)) ([c1ad0d1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/c1ad0d1b65a796f7b73f1117cb1e8a14bac581de))
+
 ## [1.13.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.12.0...v1.13.0) (2026-12-18)
 
 
