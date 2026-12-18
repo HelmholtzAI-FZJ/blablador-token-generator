@@ -132,3 +132,28 @@ def test_policy_lists_restricting_roles_with_their_domains_and_users(client, adm
     assert company["name"] not in body["roles"]
     assert body["domains"]["esa.int"] == [esa["name"]]
     assert email_of(client, person).lower() not in body["users"]
+
+
+def test_policy_carries_rate_categories_for_the_gateway(client, admin, gateway_token):
+    from tests.test_rate_categories import seed_categories, set_email
+    seed_categories(admin)
+    admin.put("/api/admin/banned-domains", json={"domains": ["tp.edu.pl"]})
+    admin.put("/api/admin/internal-domains", json={"domains": ["fz-juelich.de"]})
+    banned, elevated, partner, plain = (Session(client) for _ in range(4))
+    for session, email in ((banned, "Banned@Example.org"), (elevated, "boss@fz-juelich.de"),
+                           (partner, "partner@tp.edu.pl"), (plain, "plain@example.org")):
+        set_email(client, session, email)
+    for session, category in ((banned, "banned"), (elevated, "elevated"), (partner, "external")):
+        url = f"/api/admin/users/{session.user_id}/rate-category"
+        assert admin.put(url, json={"category": category}).status_code == 200
+
+    rates = policy(client).json()["rates"]
+    assert rates["users"]["banned@example.org"] == "banned"
+    assert rates["users"]["boss@fz-juelich.de"] == "elevated"
+    assert rates["users"]["partner@tp.edu.pl"] == "external"
+    assert "plain@example.org" not in rates["users"]
+    assert rates["banned_domains"] == ["tp.edu.pl"]
+    assert rates["internal_domains"] == ["fz-juelich.de"]
+
+    assert admin.put(f"/api/admin/users/{banned.user_id}/rate-category", json={"category": None}).status_code == 200
+    assert "banned@example.org" not in policy(client).json()["rates"]["users"]
