@@ -353,7 +353,7 @@
         <div id="roles-tab" class="tab-content">
             <div class="card">
                 <h2>Roles <span class="count" id="rolesCount"></span></h2>
-                <p>Define roles such as operator or maintainer and give them to users on the Users tab. A role can grant administration (the admin panel and API) or teaching (running courses), or be a label only. The built-in admin and teacher roles cannot be changed. Changing what a role grants applies to everyone holding it: their sessions end when administration changes, and their courses close when teaching is removed.</p>
+                <p>Define roles such as operator or maintainer and give them to users on the Users tab. A role can grant administration (the admin panel and API) or teaching (running courses), or be a label only. It can also limit which models the API gateway shows its holders, for instance only <code>eve*</code> for a partner, or everything but <code>*-research-*</code> for companies; a user holding several such roles sees only the models every one of them permits. Give a role to users one by one, or to everyone at an email domain (and its subdomains). The gateway picks up changes within a minute. The built-in admin and teacher roles cannot be changed. Changing what a role grants applies to everyone holding it: their sessions end when administration changes, and their courses close when teaching is removed.</p>
                 <div class="card">
                     <h3 id="roleFormTitle">Create Role</h3>
                     <form id="roleForm">
@@ -370,16 +370,32 @@
                             <label><input type="checkbox" id="roleGrantsAdmin"> Grants administration</label>
                             <label><input type="checkbox" id="roleGrantsTeaching"> Grants teaching</label>
                         </div>
+                        <div class="form-group">
+                            <label for="roleModelAccess">Models shown at the API</label>
+                            <select id="roleModelAccess">
+                                <option value="all">All models</option>
+                                <option value="allow">Only models matching the patterns</option>
+                                <option value="deny">All models except those matching the patterns</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="roleModelPatterns">Model patterns, one per line (<code>*</code> any characters, <code>?</code> one; case is ignored)</label>
+                            <textarea id="roleModelPatterns" rows="3" placeholder="eve*&#10;*-research-*" autocomplete="off" spellcheck="false"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="roleDomains">Email domains whose users hold this role, one per line (subdomains included)</label>
+                            <textarea id="roleDomains" rows="3" placeholder="esa.int" autocomplete="off" spellcheck="false"></textarea>
+                        </div>
                         <button type="submit" class="btn btn-success" id="roleSubmit">Create Role</button>
                         <button type="button" class="btn" style="background:#95a5a6; display:none;" id="roleCancel" data-action="cancel-role-edit">Cancel</button>
                     </form>
                 </div>
                 <table>
                     <thead>
-                        <tr><th>Role</th><th>Description</th><th>Grants</th><th>Users</th><th>Actions</th></tr>
+                        <tr><th>Role</th><th>Description</th><th>Grants</th><th>Models</th><th>Domains</th><th>Users</th><th>Actions</th></tr>
                     </thead>
                     <tbody id="rolesTableBody">
-                        <tr><td colspan="5" class="empty">Loading...</td></tr>
+                        <tr><td colspan="7" class="empty">Loading...</td></tr>
                     </tbody>
                 </table>
             </div>

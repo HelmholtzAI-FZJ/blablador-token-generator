@@ -190,6 +190,15 @@ roles:
   # the built-in admin and teacher (1-1000).
   max_roles: 50
 
+model_access:
+  # Roles may limit which models the API gateway shows their holders (Roles
+  # tab). The gateway fetches the policy from /api/v1/gateway/model-access
+  # with this shared secret (at least 32 characters); empty disables that
+  # endpoint. Prefer the MODEL_ACCESS_GATEWAY_TOKEN environment variable.
+  gateway_token: ""
+  max_patterns: 100
+  max_domains: 200
+
 rate_categories:
   # Categories and internal and banned email domains are edited in the admin panel
   # (Rates tab); these only cap how many there may be.

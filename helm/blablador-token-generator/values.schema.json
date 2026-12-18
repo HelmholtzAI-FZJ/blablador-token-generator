@@ -411,6 +411,22 @@
           },
           "type": "object"
         },
+        "model_access": {
+          "additionalProperties": false,
+          "properties": {
+            "max_patterns": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "max_domains": {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
         "rate_categories": {
           "additionalProperties": false,
           "properties": {
@@ -877,6 +893,13 @@
       "type": "string"
     },
     "smtpPasswordSecretKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "modelAccessGatewayTokenSecret": {
+      "type": "string"
+    },
+    "modelAccessGatewayTokenSecretKey": {
       "type": "string",
       "minLength": 1
     },

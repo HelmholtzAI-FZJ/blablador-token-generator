@@ -118,6 +118,13 @@ spec:
                   name: {{ .Values.smtpPasswordSecret | quote }}
                   key: {{ .Values.smtpPasswordSecretKey | quote }}
             {{- end }}
+            {{- if .Values.modelAccessGatewayTokenSecret }}
+            - name: MODEL_ACCESS_GATEWAY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.modelAccessGatewayTokenSecret | quote }}
+                  key: {{ .Values.modelAccessGatewayTokenSecretKey | quote }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080

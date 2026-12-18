@@ -19,6 +19,7 @@ of the file; the environment wins.
 | `TOKEN_HASH_KEY` | `app.token_hash_key` |
 | `OAUTH_CLIENT_SECRET` | `oauth.client_secret` |
 | `SMTP_PASSWORD` | `smtp.password` |
+| `MODEL_ACCESS_GATEWAY_TOKEN` | `model_access.gateway_token` |
 | `DATABASE_URL` | `database.url` |
 | `DATABASE_SSL_CA_FILE` | `database.ssl_ca_file` |
 | `RATE_LIMIT_STORAGE_URI` | `rate_limits.storage_uri` |
@@ -204,6 +205,21 @@ built-in `admin` and `teacher`.
 | Key | Default | Description |
 | --- | --- | --- |
 | `max_roles` | `50` | How many roles may be defined, 1–1000. One user can hold at most this many defined roles; the built-in `admin` and `teacher` are not counted. |
+
+## `model_access`
+
+A defined role may limit which models the API gateway shows its holders
+(Roles tab): only those matching its patterns, or all but those. Users hold a
+role when it is given to them, or when their email's domain or a parent of it
+is one of the role's domains. A model is shown when every such role the user
+holds permits it. The gateway fetches the policy from
+[`GET /api/v1/gateway/model-access`](api.md#gateway).
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `gateway_token` | `""` | Secret the gateway sends as `Authorization: Bearer` to fetch the policy, at least 32 characters. Empty disables the endpoint (`404`). Set it through `MODEL_ACCESS_GATEWAY_TOKEN` (Helm: `modelAccessGatewayTokenSecret`). |
+| `max_patterns` | `100` | Model patterns one role may have, 1–1000. |
+| `max_domains` | `200` | Email domains one role may have, 1–10000. |
 
 ## `rate_categories`
 

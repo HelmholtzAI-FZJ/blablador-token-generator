@@ -65,11 +65,27 @@ class Role(Base):
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     grants_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     grants_teaching: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # Which models the API gateway shows its holders: "all", "allow" (only
+    # those matching model_patterns) or "deny" (all but those matching).
+    model_access: Mapped[str] = mapped_column(String(8), default="all", server_default=text("'all'"))
+    # Glob patterns, one per line.
+    model_patterns: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     users: Mapped[list["User"]] = relationship(
         "User", secondary=user_roles, back_populates="roles", passive_deletes=True, lazy="raise"
     )
+
+
+class RoleDomain(Base):
+    """An email domain whose users, and those of its subdomains, hold a
+    role at the API gateway without it being given to them one by one."""
+
+    __tablename__ = "role_domains"
+
+    role_id: Mapped[str] = mapped_column(String(36), ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True)
+    domain: Mapped[str] = mapped_column(String(253), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class User(Base):

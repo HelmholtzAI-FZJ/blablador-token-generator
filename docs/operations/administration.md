@@ -123,6 +123,27 @@ close when they no longer may teach. A change that would leave no
 administrator who can sign in is refused. Administrators reached through a
 role also receive administrator mail. Course users cannot hold roles.
 
+### Models a role shows
+
+A role can also limit which models the API gateway shows its holders, for
+licensing or partner agreements:
+
+- **All models** (the default): no restriction.
+- **Only models matching the patterns**: for instance `eve*` for a partner
+  that may only use EVE.
+- **All models except those matching the patterns**: for instance
+  `*-research-*` for companies, which may not use research-licensed models.
+
+Patterns are model names, one per line, with `*` for any characters and `?`
+for one; case is ignored. Besides accounts given the role with **Edit Roles**,
+everyone whose email is at one of the role's **email domains**, or a subdomain
+of it, holds it at the gateway, course students and people signing in through
+other identity providers included. Application tokens follow their owner. A
+user holding several such roles sees only the models every one of them
+permits. Hidden models disappear from the gateway's `/v1/models` and requests
+for them are answered `404 model_not_found`. The gateway fetches the policy
+about every 30 seconds (see [`model_access`](../configuration.md#model_access)).
+
 ## Courses tab
 
 Every course, newest last day first. **Review quota** (a pending course) and
