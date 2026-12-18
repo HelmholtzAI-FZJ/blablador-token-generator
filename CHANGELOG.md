@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.13.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.12.0...v1.13.0) (2026-12-18)
+
+
+### Added
+
+* **roles:** roles limit which models the API gateway shows ([#95](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/95)) ([dec8cc3](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/dec8cc372a1803e750368ad23a667c615853348e))
+
 ## [1.12.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.11.1...v1.12.0) (2026-12-18)
 
 
