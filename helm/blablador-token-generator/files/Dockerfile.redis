@@ -1,6 +1,6 @@
 # Redis 7.4 is built only on Alpine 3.21, which reaches end of support on
 # 2026-11-01; Redis 8 (Alpine 3.23) speaks the same protocol and ACLs.
-FROM redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+FROM redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
 
 # Security updates published for this Alpine release since the base image
 # was built. The rate limiter needs plain Redis: drop the bundled modules
