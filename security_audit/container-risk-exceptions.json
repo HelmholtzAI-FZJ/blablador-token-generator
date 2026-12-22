@@ -464,6 +464,22 @@
       "expires": "2027-01-10",
       "status": "not_affected",
       "reason": "The flaw is in the .recover command of the sqlite3 command-line shell, which is absent from the image; only the library is installed. The service never runs the shell or pipes .recover output."
+    },
+    {
+      "vulnerability_id": "CVE-2026-154739",
+      "package_name": "libsqlite3-0",
+      "installed_version": "3.46.1-7+deb13u2",
+      "expires": "2027-01-10",
+      "status": "not_affected",
+      "reason": "The FTS5 overflow needs an FTS5 table and a NEAR query with pgsz=65536. The service never creates or queries FTS5 tables, and production refuses SQLite (it requires PostgreSQL with asyncpg), so libsqlite3 is only loaded, never used for data. Production requires UID10001, no privilege escalation, ALL capabilities dropped, read-only root, and RuntimeDefault seccomp."
+    },
+    {
+      "vulnerability_id": "CVE-2026-154740",
+      "package_name": "libsqlite3-0",
+      "installed_version": "3.46.1-7+deb13u2",
+      "expires": "2027-01-10",
+      "status": "not_affected",
+      "reason": "Exploitation needs a crafted FTS5 index and a prefix MATCH query. The service never opens database files from users, uses no FTS5, and production refuses SQLite (PostgreSQL with asyncpg is required). Production requires UID10001, no privilege escalation, ALL capabilities dropped, read-only root, and RuntimeDefault seccomp."
     }
   ]
 }
