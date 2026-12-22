@@ -89,7 +89,8 @@ class CurrentUserResponse(BaseModel):
     # The token's person, at the top level as in the validation response;
     # None for application tokens.
     email: str | None = None
-    # None for an application token whose creator's account was deleted.
+    # None for application tokens: they identify the application, not its
+    # creator.
     user: UserInfo | None = None
     token_type: str
     application: ApplicationInfo | None = None
@@ -418,9 +419,12 @@ async def current_user(
 
 
 def current_user_response(token: Token, rate: RateInfo | None = None) -> CurrentUserResponse:
+    # An application token answers for the application, not the person who
+    # created it; validation still reports the creator to the gateway.
+    application_token = token.application_id is not None
     return CurrentUserResponse(
         email=token_email(token),
-        user=user_info(token.reported_user, rate),
+        user=None if application_token else user_info(token.reported_user, rate),
         token_type=token_type(token),
         application=application_info(token),
         course=course_info(token),
