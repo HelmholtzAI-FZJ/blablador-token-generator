@@ -61,7 +61,9 @@ async def test_application_token_validation_reports_application(test_db, test_us
     assert response.user.email == test_user.email
 
     me = await current_user.__wrapped__(request("GET"), issued.token, test_db)
-    assert me.token_type == "application" and me.user.id == test_user.id
+    assert me.token_type == "application"
+    assert me.user is None and me.email is None
+    assert me.application.id == application.id and me.application.name == "Gateway"
 
 
 @pytest.mark.asyncio
@@ -183,7 +185,9 @@ def test_http_routes():
         assert validated.json()["application"]["name"] == "Bot"
         assert client.post("/api/v1/auth/validate", headers=bearer).status_code == 200
         me = client.get("/api/v1/user", headers=bearer)
-        assert me.status_code == 200 and me.json()["user"]["email"] == "apps@example.com"
+        assert me.status_code == 200
+        assert me.json()["user"] is None and me.json()["email"] is None
+        assert me.json()["application"]["name"] == "Bot"
         assert client.get("/api/v1/user").status_code == 401
 
 
