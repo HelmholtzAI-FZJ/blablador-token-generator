@@ -145,8 +145,8 @@ Authorization: Bearer blablador-6f1c…
 ```
 
 Returns `email` (at the top level, as in the validation response; `null`
-for application tokens), `user` (`id`, `email`, `name`, `course_user`, `roles`, `can_administer`, `can_teach`, `rate_category`, `rate_automatic`),
-`token_type`, `application` and `course`, as in the validation response, or `401` for a missing, revoked or expired token.
+for application tokens), `user` (`id`, `email`, `name`, `course_user`, `roles`, `can_administer`, `can_teach`, `rate_category`, `rate_automatic`; `null` for application tokens, which answer for the application, not its creator),
+`token_type`, `application` and `course`, as in the validation response, or `401` for a missing, revoked or expired token. Validation (`/api/v1/auth/validate`) still reports the application token's creator in `user_id` and `user`.
 
 ## Token management
 
