@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.14.1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.14.0...v1.14.1) (2026-12-22)
+
+
+### Fixed
+
+* **api:** report application info on /api/v1/user and assess new SQLite CVEs ([#106](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/106)) ([0418cb2](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/0418cb27ed1d825583251d8c6314ae7e31651ff3))
+
 ## [1.14.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.13.1...v1.14.0) (2026-12-18)
 
 
