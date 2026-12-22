@@ -480,6 +480,22 @@
       "expires": "2027-01-10",
       "status": "not_affected",
       "reason": "Exploitation needs a crafted FTS5 index and a prefix MATCH query. The service never opens database files from users, uses no FTS5, and production refuses SQLite (PostgreSQL with asyncpg is required). Production requires UID10001, no privilege escalation, ALL capabilities dropped, read-only root, and RuntimeDefault seccomp."
+    },
+    {
+      "vulnerability_id": "CVE-2026-146838",
+      "package_name": "libc6",
+      "installed_version": "2.41-12+deb13u6",
+      "expires": "2027-01-10",
+      "status": "not_affected",
+      "reason": "The overflow needs the yi_US locale (CP1255) and a caller computing an output buffer with MB_CUR_MAX for wcrtomb/wcsrtombs; the image ships no locales and the Python service uses UTF-8 only, never those conversions with CP1255. Debian rates it minor and has not fixed it in trixie. Production requires UID10001, no privilege escalation, ALL capabilities dropped, read-only root, and RuntimeDefault seccomp."
+    },
+    {
+      "vulnerability_id": "CVE-2026-146838",
+      "package_name": "libc-bin",
+      "installed_version": "2.41-12+deb13u6",
+      "expires": "2027-01-10",
+      "status": "not_affected",
+      "reason": "The overflow needs the yi_US locale (CP1255) and a caller computing an output buffer with MB_CUR_MAX for wcrtomb/wcsrtombs; the image ships no locales and the Python service uses UTF-8 only, never those conversions with CP1255. Debian rates it minor and has not fixed it in trixie. Production requires UID10001, no privilege escalation, ALL capabilities dropped, read-only root, and RuntimeDefault seccomp."
     }
   ]
 }
