@@ -196,6 +196,11 @@ class Application(Base):
     description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     orphaned_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    # Set by an administrator; None means its tokens follow their creator.
+    rate_category_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("rate_categories.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    rate_category: Mapped[Optional["RateCategory"]] = relationship(lazy="raise")
 
     members: Mapped[list["ApplicationMember"]] = relationship(
         "ApplicationMember", back_populates="application", cascade="all, delete-orphan"

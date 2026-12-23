@@ -871,7 +871,7 @@ async function loadApplications(page = 1) {
         setPager('applications', page, response.headers.get('X-Has-More') === 'true');
         setCount('applications', response.headers.get('X-Total-Count'), Boolean(search));
         if (applications.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="6" class="empty">${search ? 'No applications match' : 'No applications'}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" class="empty">${search ? 'No applications match' : 'No applications'}</td></tr>`;
             return;
         }
         tbody.innerHTML = applications.map(application => `
@@ -882,14 +882,19 @@ async function loadApplications(page = 1) {
                     : application.owners.map(escapeHtml).join('<br>')}</td>
                 <td>${application.members}</td>
                 <td>${application.tokens} (${application.active_tokens})</td>
+                <td>${application.rate_category
+                    ? `<span class="badge badge-role">${escapeHtml(application.rate_category)}</span>`
+                    : '<span class="muted">inherits</span>'}</td>
                 <td>${toLocalDate(application.created_at)}</td>
-                <td>${application.orphaned_at ? `
+                <td>
+                    <button class="btn btn-small" data-action="edit-application-rate" data-id="${escapeHtml(application.id)}" data-name="${escapeHtml(application.name)}" data-category="${escapeHtml(application.rate_category || '')}">Rate</button>
+                    ${application.orphaned_at ? `
                     <button class="btn btn-small" data-action="take-over-application" data-id="${escapeHtml(application.id)}" data-name="${escapeHtml(application.name)}">Take over</button>
                     <button class="btn btn-small btn-danger" data-action="delete-orphaned-application" data-id="${escapeHtml(application.id)}" data-name="${escapeHtml(application.name)}">Delete</button>` : ''}</td>
             </tr>`).join('');
     } catch (e) {
         setCount('applications', null);
-        tbody.innerHTML = '<tr><td colspan="6" class="empty">Failed to load applications</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="empty">Failed to load applications</td></tr>';
     }
 }
 

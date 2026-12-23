@@ -12,7 +12,7 @@ from app.models import Course, Token, User
 from app.roles import access_from, roles_of
 from app.tombstones import is_user_deleted
 from app.auth import COURSE_TOKEN_MARKER, hash_token
-from app.rate_categories import RateInfo, rate_for
+from app.rate_categories import RateInfo, TokenRate, rate_for_token
 from app.rate_limit import limiter, RATE_LIMITS, is_token_validation_exempt
 from app.timeutil import isoformat_utc
 
@@ -42,6 +42,10 @@ class UserInfo(BaseModel):
 class ApplicationInfo(BaseModel):
     id: str
     name: str
+    # How the gateway throttles the application's tokens: its own category
+    # when set, else its creator's (rate_automatic true when inherited).
+    rate_category: str | None = None
+    rate_automatic: bool | None = None
 
 
 class CourseInfo(BaseModel):
@@ -186,7 +190,7 @@ def as_utc(value: datetime) -> datetime:
 
 
 async def authenticate_api_token(
-    bearer_token: str | None, db: AsyncSession, respond: Callable[[Token, RateInfo | None], T],
+    bearer_token: str | None, db: AsyncSession, respond: Callable[[Token, TokenRate], T],
 ) -> T:
     """respond() applied to the live token for a bearer value, with its
     owner and application loaded; raises 401 otherwise. The response is
@@ -250,7 +254,7 @@ async def authenticate_api_token(
         if problem:
             raise invalid_token(*problem)
 
-    response = respond(token, await rate_for(db, token.reported_user))
+    response = respond(token, await rate_for_token(db, token))
     await record_token_use(token, token_hash, now, db)
     return response
 
@@ -318,10 +322,14 @@ def user_info(user: User | None, rate: RateInfo | None = None) -> UserInfo | Non
                     rate_automatic=rate.automatic if rate else None)
 
 
-def application_info(token: Token) -> ApplicationInfo | None:
+def application_info(token: Token, rate: RateInfo | None = None) -> ApplicationInfo | None:
     if token.application is None:
         return None
-    return ApplicationInfo(id=token.application.id, name=token.application.name)
+    return ApplicationInfo(
+        id=token.application.id, name=token.application.name,
+        rate_category=rate.category if rate else None,
+        rate_automatic=rate.automatic if rate else None,
+    )
 
 
 def course_info(token: Token) -> CourseInfo | None:
@@ -376,7 +384,7 @@ async def validate_token(
     return await authenticate_api_token(bearer_token, db, validation_response)
 
 
-def validation_response(token: Token, rate: RateInfo | None = None) -> ValidateResponse:
+def validation_response(token: Token, rates: TokenRate) -> ValidateResponse:
     reported = token.reported_user
     return ValidateResponse(
         valid=True,
@@ -386,8 +394,8 @@ def validation_response(token: Token, rate: RateInfo | None = None) -> ValidateR
         email=token_email(token),
         expires_at=isoformat_utc(token.expires_at),
         token_type=token_type(token),
-        user=user_info(token.reported_user, rate),
-        application=application_info(token),
+        user=user_info(token.reported_user, rates.user),
+        application=application_info(token, rates.effective),
         course=course_info(token),
         policy=policy_info(token),
         quota=quota_info(token),
@@ -418,15 +426,15 @@ async def current_user(
     return await authenticate_api_token(bearer_token, db, current_user_response)
 
 
-def current_user_response(token: Token, rate: RateInfo | None = None) -> CurrentUserResponse:
+def current_user_response(token: Token, rates: TokenRate) -> CurrentUserResponse:
     # An application token answers for the application, not the person who
     # created it; validation still reports the creator to the gateway.
     application_token = token.application_id is not None
     return CurrentUserResponse(
         email=token_email(token),
-        user=None if application_token else user_info(token.reported_user, rate),
+        user=None if application_token else user_info(token.reported_user, rates.user),
         token_type=token_type(token),
-        application=application_info(token),
+        application=application_info(token, rates.effective),
         course=course_info(token),
         policy=policy_info(token),
         quota=quota_info(token),

@@ -157,3 +157,19 @@ def test_policy_carries_rate_categories_for_the_gateway(client, admin, gateway_t
 
     assert admin.put(f"/api/admin/users/{banned.user_id}/rate-category", json={"category": None}).status_code == 200
     assert "banned@example.org" not in policy(client).json()["rates"]["users"]
+
+
+def test_policy_carries_application_rate_categories(client, admin, gateway_token):
+    from tests.test_rate_categories import seed_categories
+    seed_categories(admin)
+    owner = Session(client)
+    application = owner.post("/applications", json={"name": unique("Bot")})
+    assert application.status_code == 200, application.text
+    application_id = application.json()["id"]
+    url = f"/api/admin/applications/{application_id}/rate-category"
+
+    assert admin.put(url, json={"category": "elevated"}).status_code == 200
+    assert policy(client).json()["rates"]["applications"] == {application_id: "elevated"}
+
+    assert admin.put(url, json={"category": None}).status_code == 200
+    assert policy(client).json()["rates"]["applications"] == {}

@@ -41,7 +41,8 @@ case-insensitive; no request body is needed and no CSRF token is involved.
                "course_user": false, "roles": ["teacher", "operator"],
                "can_administer": false, "can_teach": true,
                "rate_category": "internal", "rate_automatic": true},
-      "application": {"id": "7d4e0a52-2b1f-4f3a-8c61-0e9d3b6a2f40", "name": "Nightly evaluation"}
+      "application": {"id": "7d4e0a52-2b1f-4f3a-8c61-0e9d3b6a2f40", "name": "Nightly evaluation",
+                      "rate_category": "internal", "rate_automatic": true}
     }
     ```
 
@@ -62,6 +63,11 @@ case-insensitive; no request body is needed and no CSRF token is involved.
     throttle the user: a category an administrator set on the Rates tab
     (`rate_automatic: false`), or `banned`/`internal`/`external` by the email's domain
     (`rate_automatic: true`; see [`rate_categories`](configuration.md#rate_categories)).
+    For an application token, `application.rate_category` is how the gateway
+    should throttle the application's tokens: the category an administrator set
+    for the application (`rate_automatic: false`), or the creator's category when
+    none is set (`rate_automatic: true`). `user.rate_category` still describes the
+    creator; the application's category can differ from it.
 
     A course token (`blablador-course-…`) adds `course` with its `id`,
     `name`, `starts_at`, `ends_at` and `student_id`. A token mailed to an
@@ -146,7 +152,7 @@ Authorization: Bearer blablador-6f1c…
 
 Returns `email` (at the top level, as in the validation response; `null`
 for application tokens), `user` (`id`, `email`, `name`, `course_user`, `roles`, `can_administer`, `can_teach`, `rate_category`, `rate_automatic`; `null` for application tokens, which answer for the application, not its creator),
-`token_type`, `application` and `course`, as in the validation response, or `401` for a missing, revoked or expired token. Validation (`/api/v1/auth/validate`) still reports the application token's creator in `user_id` and `user`.
+`token_type`, `application` (including its effective `rate_category` and `rate_automatic`) and `course`, as in the validation response, or `401` for a missing, revoked or expired token. Validation (`/api/v1/auth/validate`) still reports the application token's creator in `user_id` and `user`.
 
 ## Token management
 
@@ -278,7 +284,9 @@ without a verified account (yet) joins when someone signs in with it
 verified (`email_verified` from the identity provider, or a local account).
 
 An application token belongs to the application: it keeps working when its
-creator leaves the application or their account is deleted. Each application
+creator leaves the application or their account is deleted. Its rate category
+follows its creator's unless an administrator sets one for the application on
+the admin panel's Applications tab. Each application
 holds at most [`tokens.max_tokens_per_user`](configuration.md#tokens) tokens.
 
 The last owner cannot step down to member, but may leave. The application
@@ -342,9 +350,10 @@ lists is the number of items on all pages, after any search or filter.
 | Method and path | Body | Result |
 | --- | --- | --- |
 | `GET /api/admin/tokens` | | All tokens with owner (or application token creator) name and email, and `application_id`/`application_name` for application tokens |
-| `GET /api/admin/applications` | | Every application (orphaned first): `id`, `name`, `description`, `created_at`, `orphaned_at`, `owners` (emails), `members`, `tokens`, `active_tokens`. Optional `q` matches part of the name or a member's email |
+| `GET /api/admin/applications` | | Every application (orphaned first): `id`, `name`, `description`, `created_at`, `orphaned_at`, `owners` (emails), `members`, `tokens`, `active_tokens`, `rate_category` (set by hand; `null` follows the creator). Optional `q` matches part of the name or a member's email |
 | `GET /api/admin/applications/orphaned` | | Applications whose last owner left: `id`, `name`, `description`, `orphaned_at`, `members`, `tokens` |
 | `POST /api/admin/applications/{id}/take-over` | | Makes you an owner of an orphaned application |
+| `PUT /api/admin/applications/{id}/rate-category` | `{"category": "elevated"}` or `{"category": null}` | Sets the category for the application's tokens, or makes them follow their creator's category again |
 | `DELETE /api/admin/applications/{id}` | | Deletes an orphaned application and its tokens |
 | `DELETE /api/admin/tokens/{id}` | | Revokes a token |
 | `DELETE /api/admin/tokens/{id}/permanent` | | Deletes a token |
@@ -367,10 +376,10 @@ lists is the number of items on all pages, after any search or filter.
 | `POST /api/admin/roles` | `{"name", "description", "grants_admin", "grants_teaching", "model_access", "model_patterns", "domains"}` | Defines a role; names are lowercase slugs, at most `roles.max_roles` roles. `model_access` `allow` shows the role's holders only the models matching `model_patterns` (globs with `*` and `?`, case ignored; at least one), `deny` all but those, `all` (default) every model. Users at the `domains`, or below them, hold the role at the gateway |
 | `PATCH /api/admin/roles/{id}` | any of `name`, `description`, `grants_admin`, `grants_teaching`, `model_access`, `model_patterns`, `domains` | Changes a defined role; applies to everyone holding it |
 | `DELETE /api/admin/roles/{id}` | | Deletes a defined role and takes it from everyone holding it |
-| `GET /api/admin/rate-categories` | | Rate categories: `id`, `name`, `description`, `automatic` (`internal`, `external` and `banned`, which cannot be renamed or deleted), `user_count` (users it was set for by hand), `created_at` |
+| `GET /api/admin/rate-categories` | | Rate categories: `id`, `name`, `description`, `automatic` (`internal`, `external` and `banned`, which cannot be renamed or deleted), `user_count` and `application_count` (set by hand), `created_at` |
 | `POST /api/admin/rate-categories` | `{"name", "description"}` | Creates a category; names are lowercase slugs, at most `rate_categories.max_categories`. `409` if the name exists |
-| `PATCH /api/admin/rate-categories/{id}` | `{"name", "description"}` | Renames or describes a category; its users follow the new name |
-| `DELETE /api/admin/rate-categories/{id}` | | Deletes a category; its users go back to automatic. Returns `users_reset` |
+| `PATCH /api/admin/rate-categories/{id}` | `{"name", "description"}` | Renames or describes a category; its users and applications follow the new name |
+| `DELETE /api/admin/rate-categories/{id}` | | Deletes a category; its users go back to automatic and its applications follow their creators. Returns `users_reset` and `applications_reset` |
 | `GET /api/admin/internal-domains` | | `{"domains": [...]}`: users on exactly these email domains are `internal` unless set otherwise |
 | `PUT /api/admin/internal-domains` | `{"domains": [...]}` | Replaces the list (case and a leading `@` are ignored); `400` for anything that is not a domain name |
 | `GET /api/admin/banned-domains` | | `{"domains": [...]}`: users on these email domains and their subdomains are `banned` unless set otherwise, also when the domain is internal |
@@ -435,9 +444,14 @@ gateway token is configured, `401` for a wrong one.
     "company": {"mode": "deny", "models": ["*-research-*"]}
   },
   "domains": {"esa.int": ["esa"], "acme.com": ["company"]},
-  "users": {"someone@example.com": ["company"]}
+  "users": {"someone@example.com": ["company"]},
+  "rates": {"users": {"boss@fz-juelich.de": "elevated"}, "applications": {"7d4e0a52-2b1f-4f3a-8c61-0e9d3b6a2f40": "elevated"},
+            "banned_domains": ["tp.edu.pl"], "internal_domains": ["fz-juelich.de"]}
 }
 ```
+
+`rates.applications` maps an application id to the category set for it by hand;
+applications not listed follow their creators' category.
 
 Only roles that restrict models are listed. A user holds the roles listed
 for their lowercased email and for their email's domain and each parent
