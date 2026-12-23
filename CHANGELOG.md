@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.15.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.14.1...v1.15.0) (2026-12-23)
+
+
+### Added
+
+* allow rate categories on applications ([#108](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/108)) ([609b169](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/609b16989379e299151fa2137f5947c333b12017))
+
 ## [1.14.1](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.14.0...v1.14.1) (2026-12-22)
 
 
