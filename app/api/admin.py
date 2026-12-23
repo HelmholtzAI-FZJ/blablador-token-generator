@@ -1051,6 +1051,9 @@ class AdminApplicationResponse(BaseModel):
     members: int
     tokens: int
     active_tokens: int
+    # Category set for the application by hand; None means its tokens follow
+    # their creator.
+    rate_category: str | None = None
 
 
 @router.get("/applications", response_model=list[AdminApplicationResponse])
@@ -1077,7 +1080,7 @@ async def list_applications(
             Application.id.in_(member_match),
         ))
     applications = (await db.execute(
-        query.options(selectinload(Application.members))
+        query.options(selectinload(Application.members), selectinload(Application.rate_category))
         .order_by(Application.orphaned_at.is_(None), Application.name, Application.id)
         .offset((page - 1) * page_size).limit(page_size + 1)
     )).scalars().all()
@@ -1107,6 +1110,7 @@ async def list_applications(
             owners=sorted(m.email for m in a.members if m.role == ROLE_OWNER),
             members=len(a.members),
             tokens=counts.get(a.id, (0, 0))[0], active_tokens=counts.get(a.id, (0, 0))[1],
+            rate_category=a.rate_category.name if a.rate_category else None,
         )
         for a in applications
     ]

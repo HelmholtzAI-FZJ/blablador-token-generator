@@ -13,7 +13,7 @@ from app.api.admin import ADMIN_RATE_LIMIT, lock_admin_actor
 from app.auth import get_current_admin
 from app.config import get_config
 from app.database import get_db
-from app.models import BannedDomain, InternalDomain, RateCategory, User
+from app.models import Application, BannedDomain, InternalDomain, RateCategory, User
 from app.paging import TOTAL_HEADER, count_rows
 from app.rate_categories import (
     AUTOMATIC, CATEGORY_NAME_PATTERN, banned_domains, domain_rules, internal_domains, normalize_domain, rate_of,
@@ -38,8 +38,9 @@ class CategoryResponse(BaseModel):
     description: str | None = None
     # internal, external and banned: given by email domain, cannot be renamed or deleted.
     automatic: bool
-    # Users it was set for by hand.
+    # Users and applications it was set for by hand.
     user_count: int
+    application_count: int = 0
     created_at: str | None = None
 
 
@@ -74,6 +75,13 @@ class UserRateResponse(BaseModel):
     rate_automatic: bool
 
 
+class ApplicationRateResponse(BaseModel):
+    id: str
+    name: str
+    # None means its tokens follow their creator's category.
+    rate_category: str | None = None
+
+
 async def _commit(db: AsyncSession, failure: str) -> None:
     try:
         await db.commit()
@@ -91,9 +99,16 @@ async def _counts(db: AsyncSession) -> dict[str, int]:
     return dict(rows.all())
 
 
-def _response(category: RateCategory, count: int) -> CategoryResponse:
+async def _application_counts(db: AsyncSession) -> dict[str, int]:
+    rows = await db.execute(select(Application.rate_category_id, func.count()).where(
+        Application.rate_category_id.isnot(None)).group_by(Application.rate_category_id))
+    return dict(rows.all())
+
+
+def _response(category: RateCategory, count: int, application_count: int = 0) -> CategoryResponse:
     return CategoryResponse(id=category.id, name=category.name, description=category.description,
                             automatic=category.name in AUTOMATIC, user_count=count,
+                            application_count=application_count,
                             created_at=isoformat_utc(category.created_at))
 
 
@@ -112,8 +127,10 @@ async def _locked_category(db: AsyncSession, category_id: str) -> RateCategory:
 async def list_categories(request: Request, admin: User = Depends(get_current_admin),
                           db: AsyncSession = Depends(get_db)):
     counts = await _counts(db)
+    application_counts = await _application_counts(db)
     categories = (await db.execute(select(RateCategory).order_by(RateCategory.name))).scalars().all()
-    return [_response(category, counts.get(category.id, 0)) for category in categories]
+    return [_response(category, counts.get(category.id, 0), application_counts.get(category.id, 0))
+            for category in categories]
 
 
 @router.post("/rate-categories", response_model=CategoryResponse)
@@ -149,7 +166,8 @@ async def update_category(request: Request, category_id: ResourceId, body: Categ
     await _commit(db, "Failed to change the category")
     logger.info("admin=%s action=update_rate_category category_id=%s old_name=%s name=%s",
                 admin.id, category.id, old_name, category.name)
-    return _response(category, (await _counts(db)).get(category.id, 0))
+    return _response(category, (await _counts(db)).get(category.id, 0),
+                     (await _application_counts(db)).get(category.id, 0))
 
 
 @router.delete("/rate-categories/{category_id}")
@@ -160,13 +178,19 @@ async def delete_category(request: Request, category_id: ResourceId, admin: User
     category = await _locked_category(db, category_id)
     if category.name in AUTOMATIC:
         raise HTTPException(status_code=400, detail="internal, external and banned cannot be deleted")
-    # Its users go back to automatic (by email domain).
+    # Its users go back to automatic (by email domain), and its applications
+    # follow their creators again.
     reset = await db.execute(update(User).where(User.rate_category_id == category.id).values(rate_category_id=None))
+    reset_applications = await db.execute(
+        update(Application).where(Application.rate_category_id == category.id).values(rate_category_id=None)
+    )
     await db.delete(category)
     await _commit(db, "Failed to delete the category")
-    logger.info("admin=%s action=delete_rate_category category_id=%s name=%s users_reset=%d",
-                admin.id, category_id, category.name, reset.rowcount or 0)
-    return {"deleted": True, "users_reset": reset.rowcount or 0}
+    logger.info("admin=%s action=delete_rate_category category_id=%s name=%s users_reset=%d applications_reset=%d",
+                admin.id, category_id, category.name, reset.rowcount or 0,
+                reset_applications.rowcount or 0)
+    return {"deleted": True, "users_reset": reset.rowcount or 0,
+            "applications_reset": reset_applications.rowcount or 0}
 
 
 @router.get("/internal-domains", response_model=DomainsResponse)
@@ -253,3 +277,31 @@ async def set_user_category(request: Request, user_id: ResourceId, body: SetRate
                 admin.id, user.id, category.name if category else "automatic")
     return UserRateResponse(id=user.id, email=user.email, name=user.name,
                             rate_category=rate.category, rate_automatic=rate.automatic)
+
+
+@router.put("/applications/{application_id}/rate-category", response_model=ApplicationRateResponse)
+@limiter.limit(ADMIN_RATE_LIMIT, key_func=user_or_ip)
+async def set_application_category(request: Request, application_id: ResourceId, body: SetRateRequest,
+                                   admin: User = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
+    """Set the category for an application's tokens, or null to make them
+    follow their creator's category again."""
+    admin = await lock_admin_actor(db, admin.id, request)
+    application = (await db.execute(
+        select(Application).where(Application.id == application_id).with_for_update()
+        .execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if application is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+    category = None
+    if body.category is not None:
+        category = (await db.execute(
+            select(RateCategory).where(RateCategory.name == body.category)
+        )).scalar_one_or_none()
+        if category is None:
+            raise HTTPException(status_code=400, detail=f"Unknown category: {body.category}")
+    application.rate_category_id = category.id if category else None
+    await _commit(db, "Failed to set the application's category")
+    logger.info("admin=%s action=set_application_rate_category application_id=%s category=%s",
+                admin.id, application.id, category.name if category else "automatic")
+    return ApplicationRateResponse(id=application.id, name=application.name,
+                                   rate_category=category.name if category else None)

@@ -42,6 +42,30 @@ def validated(client, session: Session) -> dict:
     return response.json()["user"]
 
 
+def application_token(client, session: Session, name: str = "Bot") -> tuple[str, str]:
+    application = session.post("/applications", json={"name": name})
+    assert application.status_code == 200, application.text
+    application_id = application.json()["id"]
+    token = session.post(f"/applications/{application_id}/tokens",
+                         json={"name": "deploy", "expires_in_days": 5})
+    assert token.status_code == 200, token.text
+    return application_id, token.json()["token"]
+
+
+def validate_token(client, token: str) -> dict:
+    client.cookies.clear()
+    response = client.post("/api/v1/auth/validate", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def current_user(client, token: str) -> dict:
+    client.cookies.clear()
+    response = client.get("/api/v1/user", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def test_domains_decide_internal_or_external(client, admin):
     assert admin.put("/api/admin/internal-domains",
                      json={"domains": ["FZ-Juelich.de", "@ptj.de", "helmholtz.de.", ""]}).json() == {
@@ -112,6 +136,65 @@ def test_only_admins_manage_rates(client):
     for kind in ("internal", "banned"):
         assert user.put(f"/api/admin/{kind}-domains", json={"domains": []}).status_code == 403
     assert user.put(f"/api/admin/users/{user.user_id}/rate-category", json={"category": None}).status_code == 403
+    application = user.post("/applications", json={"name": "Bot"}).json()
+    assert user.put(f"/api/admin/applications/{application['id']}/rate-category",
+                    json={"category": None}).status_code == 403
+
+
+def test_application_category_overrides_its_creator(client, admin):
+    seed_categories(admin)
+    admin.put("/api/admin/internal-domains", json={"domains": ["fz-juelich.de"]})
+    owner = Session(client)
+    set_email(client, owner, "app-owner@fz-juelich.de")
+    application_id, token = application_token(client, owner)
+
+    response = validate_token(client, token)
+    assert response["user"]["rate_category"] == "internal"
+    assert (response["application"]["rate_category"], response["application"]["rate_automatic"]) == (
+        "internal", True)
+
+    url = f"/api/admin/applications/{application_id}/rate-category"
+    assert admin.put(url, json={"category": "nope"}).status_code == 400
+    assert admin.put("/api/admin/applications/missing/rate-category",
+                     json={"category": "elevated"}).status_code == 404
+    set_ = admin.put(url, json={"category": "elevated"})
+    assert set_.status_code == 200 and set_.json()["rate_category"] == "elevated"
+
+    # The creator keeps their own category; the application token uses the override.
+    response = validate_token(client, token)
+    assert response["user"]["rate_category"] == "internal"
+    assert (response["application"]["rate_category"], response["application"]["rate_automatic"]) == (
+        "elevated", False)
+    me = current_user(client, token)
+    assert me["user"] is None and me["application"]["rate_category"] == "elevated"
+
+    listed = next(a for a in admin.get("/api/admin/applications",
+                                       params={"q": "app-owner@fz-juelich.de"}).json()
+                  if a["id"] == application_id)
+    assert listed["rate_category"] == "elevated"
+    counts = {c["name"]: c for c in admin.get("/api/admin/rate-categories").json()}
+    assert counts["elevated"]["application_count"] == 1
+
+    assert admin.put(url, json={"category": None}).json()["rate_category"] is None
+    response = validate_token(client, token)
+    assert (response["application"]["rate_category"], response["application"]["rate_automatic"]) == (
+        "internal", True)
+
+
+def test_deleting_category_resets_applications(client, admin):
+    ids = seed_categories(admin)
+    owner = Session(client)
+    set_email(client, owner, "app-reset@example.org")
+    application_id, token = application_token(client, owner, "Reset Bot")
+    url = f"/api/admin/applications/{application_id}/rate-category"
+    assert admin.put(url, json={"category": "elevated"}).status_code == 200
+    deleted = admin.delete(f"/api/admin/rate-categories/{ids['elevated']}").json()
+    assert deleted["applications_reset"] == 1
+    response = validate_token(client, token)
+    assert (response["application"]["rate_category"], response["application"]["rate_automatic"]) == (
+        "external", True)
+    listed = admin.get("/api/admin/applications", params={"q": "app-reset@example.org"}).json()[0]
+    assert listed["rate_category"] is None
 
 
 def test_domains_are_stored(client, admin):

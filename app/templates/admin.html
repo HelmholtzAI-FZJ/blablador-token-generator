@@ -289,7 +289,7 @@
         <div id="rates-tab" class="tab-content">
             <div class="card">
                 <h2>Rate categories <span class="count" id="categoriesCount"></span></h2>
-                <p>The API gateway throttles each user by their rate category. A user is <strong>banned</strong> when their email's domain is one of the banned domains below, <strong>internal</strong> when it is one of the internal domains and <strong>external</strong> otherwise, unless a category is set for them by hand (Users tab, <em>Rate</em>). internal, external and banned cannot be renamed or deleted; deleting another category returns its users to automatic. The limits of each category are configured in the gateway. Gateways may cache a validation for a few minutes.</p>
+                <p>The API gateway throttles each user by their rate category. A user is <strong>banned</strong> when their email's domain is one of the banned domains below, <strong>internal</strong> when it is one of the internal domains and <strong>external</strong> otherwise, unless a category is set for them by hand (Users tab, <em>Rate</em>). An application's tokens follow their creator's category unless a category is set for the application (Applications tab, <em>Rate</em>). internal, external and banned cannot be renamed or deleted; deleting another category returns its users to automatic and its applications to their creators. The limits of each category are configured in the gateway. Gateways may cache a validation for a few minutes.</p>
                 <div class="card">
                     <h3 id="categoryFormTitle">Create Category</h3>
                     <form id="categoryForm">
@@ -308,7 +308,7 @@
                 </div>
                 <table>
                     <thead>
-                        <tr><th>Category</th><th>Description</th><th>Users set by hand</th><th>Actions</th></tr>
+                        <tr><th>Category</th><th>Description</th><th>Users / applications set by hand</th><th>Actions</th></tr>
                     </thead>
                     <tbody id="categoriesTableBody">
                         <tr><td colspan="4" class="empty">Loading...</td></tr>
@@ -416,10 +416,10 @@
                 </div>
                 <table>
                     <thead>
-                        <tr><th>Application</th><th>Owners</th><th>Members</th><th>Tokens (active)</th><th>Created</th><th>Actions</th></tr>
+                        <tr><th>Application</th><th>Owners</th><th>Members</th><th>Tokens (active)</th><th>Rate</th><th>Created</th><th>Actions</th></tr>
                     </thead>
                     <tbody id="applicationsTableBody">
-                        <tr><td colspan="6" class="empty">Loading...</td></tr>
+                        <tr><td colspan="7" class="empty">Loading...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -488,7 +488,7 @@
             </div>
         </div>
     </div>
-    <!-- Rate category of one user -->
+    <!-- Rate category of one user or application -->
     <div id="rateModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000; justify-content:center; align-items:center;">
         <div class="card" style="max-width:480px; width:calc(100% - 2rem); margin:0 auto; max-height:90vh; overflow-y:auto;">
             <h2>Rate Category</h2>
@@ -498,8 +498,8 @@
                 <select id="rateModalCategory"></select>
             </div>
             <div style="display:flex; gap:0.5rem; margin-top:1rem;">
-                <button class="btn btn-success" data-action="submit-user-rate">Save</button>
-                <button class="btn" style="background:#95a5a6;" data-action="close-user-rate">Cancel</button>
+                <button class="btn btn-success" data-action="submit-rate">Save</button>
+                <button class="btn" style="background:#95a5a6;" data-action="close-rate">Cancel</button>
             </div>
         </div>
     </div>

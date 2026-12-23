@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import BannedDomain, InternalDomain, RateCategory, User
+from app.models import Application, BannedDomain, InternalDomain, RateCategory, Token, User
 
 INTERNAL = "internal"
 EXTERNAL = "external"
@@ -26,6 +26,13 @@ class RateInfo:
     category: str
     # True when it follows from the email domain, False when set by hand.
     automatic: bool
+
+
+@dataclass(frozen=True)
+class TokenRate:
+    """The category a token is throttled at, and the reported user's own."""
+    effective: RateInfo | None
+    user: RateInfo | None
 
 
 def email_domain(email: str | None) -> str:
@@ -88,3 +95,22 @@ async def rate_for(db: AsyncSession, user: User | None) -> RateInfo | None:
     internal = await db.execute(select(InternalDomain.domain).where(InternalDomain.domain == domain))
     banned = await db.execute(select(BannedDomain.domain).where(BannedDomain.domain.in_(with_parents(domain))))
     return rate_of(user, DomainRules(set(internal.scalars()), set(banned.scalars())), None)
+
+
+async def application_rate_for(db: AsyncSession, application_id: str) -> RateInfo | None:
+    """The category set by hand for an application, if any."""
+    name = await db.scalar(
+        select(RateCategory.name)
+        .join(Application, Application.rate_category_id == RateCategory.id)
+        .where(Application.id == application_id)
+    )
+    return RateInfo(name, False) if name else None
+
+
+async def rate_for_token(db: AsyncSession, token: Token) -> TokenRate:
+    """An application's own category wins over its reported user's."""
+    user_rate = await rate_for(db, token.reported_user)
+    if token.application_id is None:
+        return TokenRate(user_rate, user_rate)
+    application_rate = await application_rate_for(db, token.application_id)
+    return TokenRate(application_rate or user_rate, user_rate)

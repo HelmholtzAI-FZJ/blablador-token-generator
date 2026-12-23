@@ -1,4 +1,4 @@
-// Rates tab: rate categories, internal and banned domains, and the category of a user.
+// Rates tab: rate categories, internal and banned domains, and the category of a user or application.
 
 function rateBadge(user) {
     if (!user.rate_category) return '';
@@ -28,10 +28,10 @@ async function loadCategories() {
             <tr>
                 <td><span class="badge badge-role">${escapeHtml(category.name)}</span>${category.automatic ? ' <small>automatic</small>' : ''}</td>
                 <td>${escapeHtml(category.description || '')}</td>
-                <td>${category.user_count}</td>
+                <td>${category.user_count} / ${category.application_count}</td>
                 <td>
                     <button class="btn btn-small" data-action="edit-category" data-category="${escapeHtml(JSON.stringify(category))}">Edit</button>
-                    ${category.automatic ? '' : `<button class="btn btn-small btn-danger" data-action="delete-category" data-id="${escapeHtml(category.id)}" data-name="${escapeHtml(category.name)}" data-users="${category.user_count}">Delete</button>`}
+                    ${category.automatic ? '' : `<button class="btn btn-small btn-danger" data-action="delete-category" data-id="${escapeHtml(category.id)}" data-name="${escapeHtml(category.name)}" data-users="${category.user_count}" data-applications="${category.application_count}">Delete</button>`}
                 </td>
             </tr>`).join('');
     } catch (error) {
@@ -81,8 +81,11 @@ document.getElementById('categoryForm').addEventListener('submit', async (event)
     loadOverrides();
 });
 
-async function deleteCategory(id, name, users) {
-    const holders = users === '0' ? '' : ` ${users} user(s) go back to automatic (by email domain).`;
+async function deleteCategory(id, name, users, applications) {
+    const consequences = [];
+    if (users !== '0') consequences.push(`${users} user(s) go back to automatic (by email domain)`);
+    if (applications !== '0') consequences.push(`${applications} application(s) follow their creators again`);
+    const holders = consequences.length ? ` ${consequences.join('; ')}.` : '';
     if (!confirm(`Delete category ${name}?${holders}`)) return;
     const response = await fetch(`/api/admin/rate-categories/${encodeURIComponent(id)}`, {
         method: 'DELETE',
@@ -153,9 +156,9 @@ async function loadOverrides() {
     }
 }
 
-let _rateModalUserId = null;
+let _rateModalTarget = null;
 
-async function openUserRate(userId, account, current) {
+async function openRateModal(kind, id, account, current, fallbackLabel) {
     let categories;
     try {
         categories = await fetchJson('/api/admin/rate-categories');
@@ -163,51 +166,66 @@ async function openUserRate(userId, account, current) {
         alert('Loading the categories failed: ' + error.message);
         return;
     }
-    _rateModalUserId = userId;
+    _rateModalTarget = {kind, id};
     document.getElementById('rateModalAccount').textContent = account;
     const select = document.getElementById('rateModalCategory');
-    select.innerHTML = '<option value="">Automatic (by email domain)</option>' +
+    select.innerHTML = `<option value="">${escapeHtml(fallbackLabel)}</option>` +
         categories.map(category => `<option value="${escapeHtml(category.name)}">${escapeHtml(category.name)}${category.description ? ` – ${escapeHtml(category.description)}` : ''}</option>`).join('');
     select.value = current || '';
     document.getElementById('rateModal').style.display = 'flex';
 }
 
-function closeUserRate() {
-    document.getElementById('rateModal').style.display = 'none';
-    _rateModalUserId = null;
+function openUserRate(userId, account, current) {
+    return openRateModal('user', userId, account, current, 'Automatic (by email domain)');
 }
 
-async function saveUserRate(userId, category) {
-    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/rate-category`, {
-        method: 'PUT',
-        headers: csrfHeaders({'Content-Type': 'application/json'}),
-        body: JSON.stringify({category: category || null}),
-    });
+function openApplicationRate(applicationId, name, current) {
+    return openRateModal('application', applicationId, `Application: ${name}`, current, 'Inherit from creator');
+}
+
+function closeRateModal() {
+    document.getElementById('rateModal').style.display = 'none';
+    _rateModalTarget = null;
+}
+
+async function saveRate(kind, id, category) {
+    const body = JSON.stringify({category: category || null});
+    const headers = csrfHeaders({'Content-Type': 'application/json'});
+    const response = kind === 'application'
+        ? await fetch(`/api/admin/applications/${encodeURIComponent(id)}/rate-category`,
+            {method: 'PUT', headers, body})
+        : await fetch(`/api/admin/users/${encodeURIComponent(id)}/rate-category`,
+            {method: 'PUT', headers, body});
     if (!response.ok) {
         alert('Setting the category failed: ' + await errorMessage(response));
         return false;
     }
-    if (document.getElementById('users-tab').classList.contains('active')) loadUsers(usersPage);
+    if (kind === 'application') {
+        if (document.getElementById('applications-tab').classList.contains('active')) loadApplications(applicationsPage);
+    } else if (document.getElementById('users-tab').classList.contains('active')) loadUsers(usersPage);
     else loadRates();
     return true;
 }
 
-async function submitUserRate() {
-    if (!_rateModalUserId) return;
-    if (await saveUserRate(_rateModalUserId, document.getElementById('rateModalCategory').value)) closeUserRate();
+async function submitRate() {
+    if (!_rateModalTarget) return;
+    if (await saveRate(_rateModalTarget.kind, _rateModalTarget.id, document.getElementById('rateModalCategory').value)) {
+        closeRateModal();
+    }
 }
 
 async function resetUserRate(userId, account) {
     if (!confirm(`Let the category of ${account} follow from their email domain again?`)) return;
-    await saveUserRate(userId, null);
+    await saveRate('user', userId, null);
 }
 
 registerActions({
     'edit-category': (el) => editCategory(JSON.parse(el.dataset.category)),
-    'delete-category': (el) => deleteCategory(el.dataset.id, el.dataset.name, el.dataset.users),
+    'delete-category': (el) => deleteCategory(el.dataset.id, el.dataset.name, el.dataset.users, el.dataset.applications),
     'cancel-category-edit': () => cancelCategoryEdit(),
     'edit-user-rate': (el) => openUserRate(el.dataset.id, el.dataset.account, el.dataset.category),
+    'edit-application-rate': (el) => openApplicationRate(el.dataset.id, el.dataset.name, el.dataset.category),
     'reset-user-rate': (el) => resetUserRate(el.dataset.id, el.dataset.account),
-    'submit-user-rate': () => submitUserRate(),
-    'close-user-rate': () => closeUserRate(),
+    'submit-rate': () => submitRate(),
+    'close-rate': () => closeRateModal(),
 });
