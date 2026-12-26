@@ -1,4 +1,4 @@
-FROM postgres:16-alpine@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297dac553ca1e5c299ebb3756b4857
+FROM postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
 
 # Security updates published for this Alpine release since the base image
 # was built (exact versions would break the build once Alpine moves on);
