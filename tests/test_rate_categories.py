@@ -1,6 +1,6 @@
 """Rate categories: defined in the Rates tab, set per user, reported to the gateway."""
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 import tests.test_courses as course_tests
 from app.models import BannedDomain, InternalDomain, User
@@ -246,3 +246,40 @@ def test_banned_domains_are_checked_and_limited(client, admin, monkeypatch):
     refused = admin.put("/api/admin/banned-domains", json={"domains": ["a.example", "b.example"]})
     assert refused.status_code == 400 and "max_banned_domains" in refused.json()["detail"]
     assert admin.put("/api/admin/banned-domains", json={"domains": ["a.example"]}).status_code == 200
+
+
+def test_banned_domain_regex_patterns(client, admin):
+    seed_categories(admin)
+    pattern = r"^.*\.(?:ru|by|ir|kp)$"
+    domains = ["tp.edu.pl", pattern]
+    assert admin.put("/api/admin/banned-domains", json={"domains": domains}).json() == {
+        "domains": sorted(domains)}
+    assert admin.get("/api/admin/banned-domains").json() == {"domains": sorted(domains)}
+    assert client.portal.call(fetch, select(BannedDomain.domain).where(BannedDomain.is_pattern.is_(True))) == [pattern]
+    assert client.portal.call(fetch, select(BannedDomain.domain).where(BannedDomain.is_pattern.is_(False))) == [
+        "tp.edu.pl"]
+    for email, expected in (("a@example.ru", "banned"), ("b@sub.example.ru", "banned"),
+                            ("c@example.by", "banned"), ("d@x.ir", "banned"),
+                            ("e@x.kp", "banned"), ("f@ru", "external"),
+                            ("g@example.ru.example.org", "external"), ("h@example.com", "external"),
+                            ("i@tp.edu.pl", "banned"), ("j@student.tp.edu.pl", "banned")):
+        user = Session(client)
+        set_email(client, user, email)
+        info = validated(client, user)
+        assert (info["rate_category"], info["rate_automatic"]) == (expected, True), email
+        listed = admin.get("/api/admin/users", params={"q": email}).json()[0]
+        assert (listed["rate_category"], listed["rate_automatic"]) == (expected, True), email
+
+
+def test_banned_domain_patterns_are_validated(client, admin):
+    for bad in ("no domain", "ru", "*.ru", "foo[", "(unclosed", "a" * 254):
+        response = admin.put("/api/admin/banned-domains", json={"domains": [bad]})
+        assert response.status_code == 400, bad
+    # A pattern with a literal dot matches the whole domain, ignoring case.
+    assert admin.put("/api/admin/banned-domains",
+                     json={"domains": [r"example\.org", r"^.*\.RU$"]}).status_code == 200
+    for email, expected in (("a@example.org", "banned"), ("b@x.example.org", "external"),
+                            ("c@x.ru", "banned"), ("d@x.ru.example.org", "external")):
+        user = Session(client)
+        set_email(client, user, email)
+        assert validated(client, user)["rate_category"] == expected, email

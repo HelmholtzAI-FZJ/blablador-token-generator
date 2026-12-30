@@ -289,7 +289,7 @@
         <div id="rates-tab" class="tab-content">
             <div class="card">
                 <h2>Rate categories <span class="count" id="categoriesCount"></span></h2>
-                <p>The API gateway throttles each user by their rate category. A user is <strong>banned</strong> when their email's domain is one of the banned domains below, <strong>internal</strong> when it is one of the internal domains and <strong>external</strong> otherwise, unless a category is set for them by hand (Users tab, <em>Rate</em>). An application's tokens follow their creator's category unless a category is set for the application (Applications tab, <em>Rate</em>). internal, external and banned cannot be renamed or deleted; deleting another category returns its users to automatic and its applications to their creators. The limits of each category are configured in the gateway. Gateways may cache a validation for a few minutes.</p>
+                <p>The API gateway throttles each user by their rate category. A user is <strong>banned</strong> when their email's domain is one of the banned domains (or matches one of the banned patterns) below, <strong>internal</strong> when it is one of the internal domains and <strong>external</strong> otherwise, unless a category is set for them by hand (Users tab, <em>Rate</em>). An application's tokens follow their creator's category unless a category is set for the application (Applications tab, <em>Rate</em>). internal, external and banned cannot be renamed or deleted; deleting another category returns its users to automatic and its applications to their creators. The limits of each category are configured in the gateway. Gateways may cache a validation for a few minutes.</p>
                 <div class="card">
                     <h3 id="categoryFormTitle">Create Category</h3>
                     <form id="categoryForm">
@@ -328,11 +328,11 @@
             </div>
             <div class="card">
                 <h2>Banned domains <span class="count" id="bannedDomainsCount"></span></h2>
-                <p>One per line. Everyone whose email is on one of these domains, or on a subdomain of one, is <strong>banned</strong>, including people who already have an account. They can still sign in and create tokens, but the gateway is told they are banned. This wins over the internal domains; a category set by hand for a user wins over both.</p>
+                <p>One per line. A plain domain bans everyone whose email is on it, or on a subdomain of it. An entry that is not a plain domain name is a regular expression matched against the whole email domain, ignoring case (for example <code>^.*\.(?:ru|by|ir|kp)$</code>). Everyone banned, including people who already have an account, can still sign in and create tokens, but the gateway is told they are banned. This wins over the internal domains; a category set by hand for a user wins over both.</p>
                 <form id="bannedDomainsForm">
                     <div class="form-group">
-                        <label for="bannedDomains">Domains</label>
-                        <textarea id="bannedDomains" rows="6" spellcheck="false"></textarea>
+                        <label for="bannedDomains">Domains and patterns</label>
+                        <textarea id="bannedDomains" rows="6" spellcheck="false" placeholder="tp.edu.pl&#10;^.*\.(?:ru|by|ir|kp)$"></textarea>
                     </div>
                     <button type="submit" class="btn btn-success">Save Banned Domains</button>
                 </form>

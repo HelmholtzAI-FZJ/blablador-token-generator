@@ -200,8 +200,9 @@ model_access:
   max_domains: 200
 
 rate_categories:
-  # Categories and internal and banned email domains are edited in the admin panel
-  # (Rates tab); these only cap how many there may be.
+  # Categories, internal email domains and banned email domains or regular
+  # expressions are edited in the admin panel (Rates tab); these only cap how
+  # many there may be.
   max_categories: 50
   max_internal_domains: 200
   max_banned_domains: 200

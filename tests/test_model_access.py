@@ -137,7 +137,8 @@ def test_policy_lists_restricting_roles_with_their_domains_and_users(client, adm
 def test_policy_carries_rate_categories_for_the_gateway(client, admin, gateway_token):
     from tests.test_rate_categories import seed_categories, set_email
     seed_categories(admin)
-    admin.put("/api/admin/banned-domains", json={"domains": ["tp.edu.pl"]})
+    pattern = r"^.*\.(?:ru|by|ir|kp)$"
+    admin.put("/api/admin/banned-domains", json={"domains": ["tp.edu.pl", pattern]})
     admin.put("/api/admin/internal-domains", json={"domains": ["fz-juelich.de"]})
     banned, elevated, partner, plain = (Session(client) for _ in range(4))
     for session, email in ((banned, "Banned@Example.org"), (elevated, "boss@fz-juelich.de"),
@@ -153,6 +154,7 @@ def test_policy_carries_rate_categories_for_the_gateway(client, admin, gateway_t
     assert rates["users"]["partner@tp.edu.pl"] == "external"
     assert "plain@example.org" not in rates["users"]
     assert rates["banned_domains"] == ["tp.edu.pl"]
+    assert rates["banned_domain_patterns"] == [pattern]
     assert rates["internal_domains"] == ["fz-juelich.de"]
 
     assert admin.put(f"/api/admin/users/{banned.user_id}/rate-category", json={"category": None}).status_code == 200

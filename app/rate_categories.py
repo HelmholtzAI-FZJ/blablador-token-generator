@@ -1,12 +1,14 @@
 """Which rate category the API gateway applies to a user.
 
 An administrator may set one per user; otherwise the user is banned when
-their email's domain is a banned domain or below one, internal when it is an
-internal domain, and external everywhere else. The automatic categories
-always exist: they cannot be renamed or deleted.
+their email's domain is a banned domain or below one, or matches a banned
+domain's regular expression, internal when it is an internal domain, and
+external everywhere else. The automatic categories always exist: they
+cannot be renamed or deleted.
 """
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +21,8 @@ BANNED = "banned"
 AUTOMATIC = (EXTERNAL, INTERNAL, BANNED)
 CATEGORY_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 DOMAIN_PATTERN = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+MAX_BANNED_ENTRY_LENGTH = 253
+REGEX_METACHARACTERS = frozenset("^$*+?()[]{}|\\")
 
 
 @dataclass(frozen=True)
@@ -46,6 +50,29 @@ def normalize_domain(value: str) -> str:
     return domain
 
 
+@lru_cache(maxsize=1024)
+def _compile_pattern(pattern: str) -> re.Pattern:
+    return re.compile(pattern, re.IGNORECASE)
+
+
+def normalize_banned_entry(value: str) -> tuple[str, bool]:
+    """The stored form of a banned-domain entry, and whether it is a regex."""
+    entry = value.strip()
+    try:
+        return normalize_domain(entry), False
+    except ValueError:
+        pass
+    if len(entry) > MAX_BANNED_ENTRY_LENGTH or not any(
+        character in REGEX_METACHARACTERS for character in entry
+    ):
+        raise ValueError(f"Not a domain name or regular expression: {value!r}")
+    try:
+        _compile_pattern(entry)
+    except re.error as exc:
+        raise ValueError(f"Invalid regular expression {value!r}: {exc}") from exc
+    return entry, True
+
+
 def with_parents(domain: str) -> list[str]:
     """a.b.c -> a.b.c, b.c, c"""
     labels = domain.split(".")
@@ -60,20 +87,36 @@ async def banned_domains(db: AsyncSession) -> set[str]:
     return set((await db.execute(select(BannedDomain.domain))).scalars().all())
 
 
+async def banned_domain_entries(db: AsyncSession) -> tuple[set[str], set[str]]:
+    """The banned literal domains and regex patterns, kept apart."""
+    rows = (await db.execute(select(BannedDomain.domain, BannedDomain.is_pattern))).all()
+    domains = {domain for domain, is_pattern in rows if not is_pattern}
+    patterns = {domain for domain, is_pattern in rows if is_pattern}
+    return domains, patterns
+
+
 @dataclass(frozen=True)
 class DomainRules:
     internal: set[str]
     banned: set[str]
+    banned_patterns: tuple[re.Pattern, ...] = ()
 
     def category_of(self, email: str | None) -> str:
         domain = email_domain(email)
-        if not self.banned.isdisjoint(with_parents(domain)):
+        if not self.banned.isdisjoint(with_parents(domain)) or any(
+            pattern.fullmatch(domain) for pattern in self.banned_patterns
+        ):
             return BANNED
         return INTERNAL if domain in self.internal else EXTERNAL
 
 
+def _rules(internal: set[str], banned: set[str], patterns: set[str]) -> DomainRules:
+    return DomainRules(internal, banned, tuple(_compile_pattern(pattern) for pattern in sorted(patterns)))
+
+
 async def domain_rules(db: AsyncSession) -> DomainRules:
-    return DomainRules(await internal_domains(db), await banned_domains(db))
+    banned, patterns = await banned_domain_entries(db)
+    return _rules(await internal_domains(db), banned, patterns)
 
 
 def rate_of(user: User, rules: DomainRules, set_name: str | None) -> RateInfo:
@@ -93,8 +136,11 @@ async def rate_for(db: AsyncSession, user: User | None) -> RateInfo | None:
             return RateInfo(name, False)
     domain = email_domain(user.email)
     internal = await db.execute(select(InternalDomain.domain).where(InternalDomain.domain == domain))
-    banned = await db.execute(select(BannedDomain.domain).where(BannedDomain.domain.in_(with_parents(domain))))
-    return rate_of(user, DomainRules(set(internal.scalars()), set(banned.scalars())), None)
+    banned = await db.execute(select(BannedDomain.domain).where(
+        BannedDomain.is_pattern.is_(False), BannedDomain.domain.in_(with_parents(domain))))
+    patterns = await db.execute(select(BannedDomain.domain).where(BannedDomain.is_pattern.is_(True)))
+    rules = _rules(set(internal.scalars()), set(banned.scalars()), set(patterns.scalars()))
+    return rate_of(user, rules, None)
 
 
 async def application_rate_for(db: AsyncSession, application_id: str) -> RateInfo | None:

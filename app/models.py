@@ -43,11 +43,12 @@ class InternalDomain(Base):
 
 class BannedDomain(Base):
     """An email domain whose users, and those of its subdomains, are banned
-    unless set otherwise."""
+    unless set otherwise, or a regular expression matched against the domain."""
 
     __tablename__ = "banned_domains"
 
     domain: Mapped[str] = mapped_column(String(253), primary_key=True)
+    is_pattern: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
