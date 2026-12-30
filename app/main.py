@@ -609,6 +609,7 @@ async def render_admin_tokens(request: Request, admin: User, db: AsyncSession, t
     orphaned = (await db.execute(orphaned_query())).scalars().all()
     return templates.TemplateResponse(request, "admin.html", {
         "app_name": config.app.name,
+        "version": __version__,
         "user": admin,
         "orphaned_applications": orphaned,
         "tokens_with_users": [{"token": t, "user": t.reported_user} for t in tokens],
