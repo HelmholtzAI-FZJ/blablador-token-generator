@@ -5,6 +5,7 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from app import __version__
 from app.auth import create_session_token, hash_token
 from app.models import Application, ApplicationMember, Course, RateCategory, Token, User
 from app.timeutil import utcnow
@@ -84,3 +85,4 @@ def test_token_page_shows_totals(setup, monkeypatch):
         assert f'id="{name}Count"' in page.text
     found = client.post("/admin/tokens/search", data={"token": tag, "csrf_token": client.cookies["csrf_token"]})
     assert "3 matching tokens (page 1)" in found.text
+    assert f'<span class="version">{__version__}</span>' in page.text

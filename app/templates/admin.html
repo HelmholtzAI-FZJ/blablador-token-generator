@@ -25,6 +25,7 @@
             align-items: center;
         }
         .header-left h1 { font-size: 1.25rem; }
+        .header-left .version { font-size: 0.85rem; font-weight: 400; opacity: 0.8; }
         .header-right { display: flex; align-items: center; gap: 1rem; }
         .header-right a, .header-right button {
             color: white;
@@ -101,7 +102,7 @@
 <body>
     <header>
         <div class="header-left">
-            <h1>{{ app_name }} - Admin</h1>
+            <h1>{{ app_name }} - Admin <span class="version">{{ version }}</span></h1>
         </div>
         <div class="header-right">
             <span>{{ user.name }} ({{ user.email }})</span>
