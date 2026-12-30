@@ -232,6 +232,8 @@ Blablador web frontend), the internal email domains (`fz-juelich.de`, `ptj.de` a
 `helmholtz.de` to start with), the banned email domains (`tp.edu.pl` to start
 with), and the category set by hand for a user or an application. A user with none set is
 `banned` when their email's domain is a banned domain or a subdomain of one,
+or matches a banned regular expression (for example
+`^.*\.(?:ru|by|ir|kp)$`, matched against the whole domain, ignoring case),
 `internal` when it is exactly an internal domain, and `external` otherwise.
 An application's tokens follow their creator's category unless a category is
 set for the application by hand.
@@ -246,7 +248,7 @@ the gateway, not here.
 | --- | --- | --- |
 | `max_categories` | `50` | How many categories may exist, 2–1000. |
 | `max_internal_domains` | `200` | How many internal domains may be listed, 1–10000. |
-| `max_banned_domains` | `200` | How many banned domains may be listed, 1–10000. |
+| `max_banned_domains` | `200` | How many banned domains and patterns may be listed, 1–10000. |
 
 ## `smtp`
 

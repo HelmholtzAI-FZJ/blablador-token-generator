@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Application, RateCategory, Role, RoleDomain, User, user_roles
-from app.rate_categories import banned_domains, internal_domains
+from app.rate_categories import banned_domain_entries, internal_domains
 
 ALL = "all"
 ALLOW = "allow"
@@ -61,9 +61,9 @@ def permits(mode: str, patterns: list[str], model: str) -> bool:
 
 async def gateway_rates(db: AsyncSession) -> dict:
     """Who the gateway throttles how: categories set by hand, by email and
-    by application, and the domains that make users banned (with their
-    subdomains) or internal. Everyone else is external. A category set by
-    hand wins over the domains; an application's own category wins over its
+    by application, and the domains (or regular expressions) that make users
+    banned or internal. Everyone else is external. A category set by hand
+    wins over the domains; an application's own category wins over its
     creators'."""
     users = (await db.execute(
         select(User.email, RateCategory.name).join(RateCategory, RateCategory.id == User.rate_category_id)
@@ -74,10 +74,12 @@ async def gateway_rates(db: AsyncSession) -> dict:
         .join(RateCategory, RateCategory.id == Application.rate_category_id)
         .order_by(Application.id)
     )).all()
+    banned, patterns = await banned_domain_entries(db)
     return {
         "users": {email.strip().lower(): name for email, name in users if email and email.strip()},
         "applications": {application_id: name for application_id, name in applications},
-        "banned_domains": sorted(await banned_domains(db)),
+        "banned_domains": sorted(banned),
+        "banned_domain_patterns": sorted(patterns),
         "internal_domains": sorted(await internal_domains(db)),
     }
 

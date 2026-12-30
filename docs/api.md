@@ -382,8 +382,8 @@ lists is the number of items on all pages, after any search or filter.
 | `DELETE /api/admin/rate-categories/{id}` | | Deletes a category; its users go back to automatic and its applications follow their creators. Returns `users_reset` and `applications_reset` |
 | `GET /api/admin/internal-domains` | | `{"domains": [...]}`: users on exactly these email domains are `internal` unless set otherwise |
 | `PUT /api/admin/internal-domains` | `{"domains": [...]}` | Replaces the list (case and a leading `@` are ignored); `400` for anything that is not a domain name |
-| `GET /api/admin/banned-domains` | | `{"domains": [...]}`: users on these email domains and their subdomains are `banned` unless set otherwise, also when the domain is internal |
-| `PUT /api/admin/banned-domains` | `{"domains": [...]}` | Replaces the list, as for the internal domains |
+| `GET /api/admin/banned-domains` | | `{"domains": [...]}`: users on these email domains and their subdomains are `banned` unless set otherwise, also when the domain is internal. Entries that are not plain domain names are regular expressions matched against the whole email domain, ignoring case |
+| `PUT /api/admin/banned-domains` | `{"domains": [...]}` | Replaces the list. Plain domains are normalized as for the internal domains; a regular expression must be valid Python `re` syntax of at most 253 characters and contain a regex metacharacter, for example `^.*\\.(?:ru|by|ir|kp)$`; `400` otherwise |
 | `GET /api/admin/rate-overrides` | | Users whose category was set by hand: `id`, `email`, `name`, `rate_category`, `rate_automatic` |
 | `PUT /api/admin/users/{id}/rate-category` | `{"category": "elevated"}` or `{"category": null}` | Sets the user's category, or returns them to automatic |
 | `DELETE /api/admin/users/{id}` | | Deletes the account and its tokens and blocks it from signing in again |
@@ -446,12 +446,15 @@ gateway token is configured, `401` for a wrong one.
   "domains": {"esa.int": ["esa"], "acme.com": ["company"]},
   "users": {"someone@example.com": ["company"]},
   "rates": {"users": {"boss@fz-juelich.de": "elevated"}, "applications": {"7d4e0a52-2b1f-4f3a-8c61-0e9d3b6a2f40": "elevated"},
-            "banned_domains": ["tp.edu.pl"], "internal_domains": ["fz-juelich.de"]}
+            "banned_domains": ["tp.edu.pl"], "banned_domain_patterns": ["^.*\\.(?:ru|by|ir|kp)$"],
+            "internal_domains": ["fz-juelich.de"]}
 }
 ```
 
 `rates.applications` maps an application id to the category set for it by hand;
-applications not listed follow their creators' category.
+applications not listed follow their creators' category. `rates.banned_domains`
+lists literal domains (with their subdomains); `rates.banned_domain_patterns`
+lists regular expressions matched against the whole email domain, ignoring case.
 
 Only roles that restrict models are listed. A user holds the roles listed
 for their lowercased email and for their email's domain and each parent

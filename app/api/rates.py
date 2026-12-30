@@ -16,7 +16,8 @@ from app.database import get_db
 from app.models import Application, BannedDomain, InternalDomain, RateCategory, User
 from app.paging import TOTAL_HEADER, count_rows
 from app.rate_categories import (
-    AUTOMATIC, CATEGORY_NAME_PATTERN, banned_domains, domain_rules, internal_domains, normalize_domain, rate_of,
+    AUTOMATIC, CATEGORY_NAME_PATTERN, banned_domains, domain_rules, internal_domains, normalize_banned_entry,
+    normalize_domain, rate_of,
 )
 from app.rate_limit import limiter, user_or_ip
 from app.timeutil import isoformat_utc
@@ -223,8 +224,16 @@ async def replace_banned_domains(request: Request, body: DomainsRequest, admin: 
 
 async def _replace_domains(request: Request, body: DomainsRequest, admin: User, db: AsyncSession,
                            model: type[InternalDomain] | type[BannedDomain], kind: str) -> DomainsResponse:
+    wanted: dict[str, bool] = {}
     try:
-        wanted = {normalize_domain(value) for value in body.domains if value.strip()}
+        for value in body.domains:
+            if not value.strip():
+                continue
+            if kind == "banned":
+                entry, is_pattern = normalize_banned_entry(value)
+                wanted[entry] = is_pattern
+            else:
+                wanted[normalize_domain(value)] = False
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     setting = f"max_{kind}_domains"
@@ -232,11 +241,20 @@ async def _replace_domains(request: Request, body: DomainsRequest, admin: User, 
     if len(wanted) > limit:
         raise HTTPException(status_code=400, detail=f"At most {limit} domains (rate_categories.{setting})")
     admin = await lock_admin_actor(db, admin.id, request)
-    current = set((await db.execute(select(model.domain))).scalars().all())
-    removed, added = current - wanted, wanted - current
+    if kind == "banned":
+        current = {domain: is_pattern for domain, is_pattern in
+                   (await db.execute(select(model.domain, model.is_pattern))).all()}
+    else:
+        current = {domain: False for domain in (await db.execute(select(model.domain))).scalars().all()}
+    changed = {domain for domain in set(current) & set(wanted) if current[domain] != wanted[domain]}
+    removed = (set(current) - set(wanted)) | changed
+    added = (set(wanted) - set(current)) | changed
     if removed:
         await db.execute(delete(model).where(model.domain.in_(removed)))
-    db.add_all(model(domain=domain) for domain in sorted(added))
+    if kind == "banned":
+        db.add_all(model(domain=domain, is_pattern=wanted[domain]) for domain in sorted(added))
+    else:
+        db.add_all(model(domain=domain) for domain in sorted(added))
     await _commit(db, f"Failed to save the {kind} domains")
     logger.info("admin=%s action=set_%s_domains added=%s removed=%s",
                 admin.id, kind, ",".join(sorted(added)), ",".join(sorted(removed)))
