@@ -496,6 +496,14 @@
       "expires": "2027-01-10",
       "status": "not_affected",
       "reason": "The overflow needs the yi_US locale (CP1255) and a caller computing an output buffer with MB_CUR_MAX for wcrtomb/wcsrtombs; the image ships no locales and the Python service uses UTF-8 only, never those conversions with CP1255. Debian rates it minor and has not fixed it in trixie. Production requires UID10001, no privilege escalation, ALL capabilities dropped, read-only root, and RuntimeDefault seccomp."
+    },
+    {
+      "vulnerability_id": "CVE-2026-156562",
+      "package_name": "redis",
+      "installed_version": "8.12.2",
+      "expires": "2027-01-31",
+      "status": "not_affected",
+      "reason": "The flaw is in the Redis Vector Sets module's RDB deserialization (RESTORE of a crafted payload, then VREM/VLINKS). The hardened image deletes /usr/local/lib/redis/modules and loads no modules, and the rate limiter uses plain Redis commands only, so Vector Sets are unavailable. Production runs the Redis process as UID999 with no privilege escalation, ALL capabilities dropped, read-only root, and RuntimeDefault seccomp."
     }
   ]
 }
