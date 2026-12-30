@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.17.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.16.0...v1.17.0) (2026-12-30)
+
+
+### Added
+
+* **admin:** show the version in the admin header ([#116](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/116)) ([614b747](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/614b7473dc5c8d26083fa09d76577a1b6985141a))
+
 ## [1.16.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.15.0...v1.16.0) (2026-12-30)
 
 
