@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [1.16.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.15.0...v1.16.0) (2026-12-30)
+
+
+### Added
+
+* **rates:** support regular expressions for banned domains ([#114](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/issues/114)) ([fce5f99](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/commit/fce5f99154002c80639db5e070b1c7e6474e5828))
+
 ## [1.15.0](https://github.com/HelmholtzAI-FZJ/blablador-token-generator/compare/v1.14.1...v1.15.0) (2026-12-23)
 
 
